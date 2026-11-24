@@ -1,0 +1,149 @@
+<%- include('partials/header') %>
+<h1>Configuración del consultorio</h1>
+<nav class="tabs">
+  <% [['perfil','Perfil y costos'],['horario','Horario'],['tratamientos','Tratamientos'],['dias','Días no laborables'],['google','Google Calendar']].forEach(([k, l]) => { %>
+    <a href="?tab=<%= k %>" class="<%= tab === k ? 'active' : '' %>"><%= l %></a>
+  <% }) %>
+</nav>
+
+<% if (tab === 'perfil') { %>
+<form method="post" action="/medico/perfil" class="card">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <h2>Datos del perfil</h2>
+  <div class="row">
+    <label>Nombre<input name="name" value="<%= doc.name %>" required></label>
+    <label>Teléfono<input name="phone" value="<%= doc.phone || '' %>"></label>
+  </div>
+  <div class="row">
+    <label>Especialidad<input name="specialty" value="<%= doc.specialty %>"></label>
+    <label>Cédula profesional<input name="license_number" value="<%= doc.license_number %>"></label>
+  </div>
+  <label>Presentación<textarea name="bio" rows="4" placeholder="Formación, experiencia, enfoque de atención…"><%= doc.bio %></textarea></label>
+  <div class="row">
+    <label>Dirección del consultorio<input name="address" value="<%= doc.address %>"></label>
+    <label>Ciudad<input name="city" value="<%= doc.city %>"></label>
+  </div>
+
+  <h2 class="mt">Consulta y reservas</h2>
+  <div class="row row-3">
+    <label>Costo de consulta<input type="number" name="consultation_fee" min="0" step="0.01" value="<%= doc.consultation_fee %>"></label>
+    <label>Moneda
+      <select name="currency">
+        <% ['MXN','USD','COP','ARS','CLP','PEN','EUR','GTQ','CRC','DOP','UYU','BOB','PYG'].forEach(c => { %><option <%= doc.currency === c ? 'selected' : '' %>><%= c %></option><% }) %>
+      </select>
+    </label>
+    <label>Duración de consulta (min)<input type="number" name="consultation_minutes" min="5" max="480" value="<%= doc.consultation_minutes %>"></label>
+  </div>
+  <div class="row row-3">
+    <label>Intervalo entre horarios (min)<input type="number" name="slot_step_minutes" min="5" max="240" value="<%= doc.slot_step_minutes %>"><small class="muted">Cada cuánto empieza un horario disponible</small></label>
+    <label>Anticipación mínima (horas)<input type="number" name="min_notice_hours" min="0" max="720" value="<%= doc.min_notice_hours %>"></label>
+    <label>Agenda abierta (días a futuro)<input type="number" name="max_days_ahead" min="1" max="365" value="<%= doc.max_days_ahead %>"></label>
+  </div>
+  <label>Zona horaria
+    <select name="timezone"><% timezones.forEach(z => { %><option <%= doc.timezone === z ? 'selected' : '' %>><%= z %></option><% }) %></select>
+  </label>
+  <label class="check"><input type="checkbox" name="auto_confirm" <%= doc.auto_confirm ? 'checked' : '' %>> Confirmar citas automáticamente (si lo desactivas, cada cita quedará “pendiente” hasta que la confirmes)</label>
+  <button class="btn">Guardar</button>
+</form>
+<% } %>
+
+<% if (tab === 'horario') { %>
+<form method="post" action="/medico/horario" class="card">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <h2>Días y horarios de atención</h2>
+  <p class="muted small">Puedes definir hasta dos turnos por día (por ejemplo, mañana y tarde). Deja vacío el segundo turno si no lo usas.</p>
+  <table class="table schedule">
+    <thead><tr><th>Día</th><th>Turno 1</th><th>Turno 2 (opcional)</th></tr></thead>
+    <tbody>
+    <% [1,2,3,4,5,6,0].forEach(w => { const b = byDay[w]; %>
+      <tr>
+        <td><label class="check"><input type="checkbox" name="d<%= w %>_on" <%= b.length ? 'checked' : '' %>> <%= t.WEEKDAYS[w] %></label></td>
+        <td class="nowrap"><input type="time" name="d<%= w %>_s1" value="<%= b[0] ? b[0].start_time : '09:00' %>"> – <input type="time" name="d<%= w %>_e1" value="<%= b[0] ? b[0].end_time : '14:00' %>"></td>
+        <td class="nowrap"><input type="time" name="d<%= w %>_s2" value="<%= b[1] ? b[1].start_time : '' %>"> – <input type="time" name="d<%= w %>_e2" value="<%= b[1] ? b[1].end_time : '' %>"></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table>
+  <button class="btn">Guardar horario</button>
+</form>
+<% } %>
+
+<% if (tab === 'tratamientos') { %>
+<div class="card">
+  <h2>Tratamientos y servicios</h2>
+  <p class="muted small">Cada tratamiento tiene su propia duración y precio. Los pacientes podrán elegirlo al reservar.</p>
+  <% if (!treatments.length) { %><p class="muted">Aún no agregas tratamientos.</p><% } %>
+  <% treatments.forEach(tr => { %>
+    <form method="post" action="/medico/tratamientos/<%= tr.id %>" class="treatment-row <%= tr.active ? '' : 'inactive' %>">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <input name="name" value="<%= tr.name %>" aria-label="Nombre" required>
+      <input name="description" value="<%= tr.description %>" placeholder="Descripción" aria-label="Descripción">
+      <label class="mini">min<input type="number" name="duration_minutes" min="5" max="600" value="<%= tr.duration_minutes %>"></label>
+      <label class="mini">$<input type="number" name="price" min="0" step="0.01" value="<%= tr.price %>"></label>
+      <button class="btn btn-sm" name="action" value="save">Guardar</button>
+      <button class="btn btn-sm btn-outline" name="action" value="toggle"><%= tr.active ? 'Ocultar' : 'Activar' %></button>
+      <button class="btn btn-sm btn-danger" name="action" value="delete" onclick="return confirm('¿Eliminar tratamiento?')">Eliminar</button>
+    </form>
+  <% }) %>
+</div>
+<form method="post" action="/medico/tratamientos" class="card">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <h2>Agregar tratamiento</h2>
+  <div class="row">
+    <label>Nombre<input name="name" required placeholder="Limpieza dental"></label>
+    <label>Descripción<input name="description" placeholder="Incluye revisión y profilaxis"></label>
+  </div>
+  <div class="row">
+    <label>Duración (min)<input type="number" name="duration_minutes" min="5" max="600" value="30"></label>
+    <label>Precio (<%= doc.currency %>)<input type="number" name="price" min="0" step="0.01" value="0"></label>
+  </div>
+  <button class="btn">Agregar</button>
+</form>
+<% } %>
+
+<% if (tab === 'dias') { %>
+<form method="post" action="/medico/dias-libres" class="card">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <h2>Bloquear días</h2>
+  <p class="muted small">Vacaciones, congresos o días festivos. Esos días no se mostrarán horarios a los pacientes.</p>
+  <div class="row row-3">
+    <label>Desde<input type="date" name="from" required></label>
+    <label>Hasta<input type="date" name="to"></label>
+    <label>Motivo<input name="reason" placeholder="Vacaciones"></label>
+  </div>
+  <button class="btn">Bloquear</button>
+</form>
+<div class="card">
+  <h2>Próximos días no laborables</h2>
+  <% if (!timeOff.length) { %><p class="muted">Ninguno.</p><% } %>
+  <ul class="list">
+    <% timeOff.forEach(o => { %>
+      <li class="spread"><span><strong><%= t.formatDateLong(t.zonedToUtc(o.date, '12:00', doc.timezone), doc.timezone) %></strong> <span class="muted"><%= o.reason %></span></span>
+        <form method="post" action="/medico/dias-libres/<%= o.id %>/eliminar" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="link">Quitar</button></form></li>
+    <% }) %>
+  </ul>
+</div>
+<% } %>
+
+<% if (tab === 'google') { %>
+<div class="card">
+  <h2>Sincronización con Google Calendar</h2>
+  <ul class="checklist">
+    <li>Los eventos <strong>ocupados</strong> de tu Google Calendar bloquean automáticamente esos horarios para los pacientes.</li>
+    <li>Cada cita <strong>confirmada</strong> se crea como evento en tu calendario e invita al paciente por correo.</li>
+    <li>Si la cita se cancela, el evento se elimina de tu calendario.</li>
+  </ul>
+  <% if (!googleConfigured) { %>
+    <div class="flash flash-error">El administrador del sitio aún no configuró las credenciales de Google (GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET). Consulta el README.</div>
+  <% } else if (doc.google_refresh_token) { %>
+    <p>✅ Conectado como <strong><%= doc.google_email %></strong> (calendario principal).</p>
+    <div class="actions">
+      <form method="post" action="/google/sincronizar" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-outline">Enviar citas pendientes a Google</button></form>
+      <form method="post" action="/google/desconectar" class="inline" onsubmit="return confirm('¿Desconectar Google Calendar?')"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-danger">Desconectar</button></form>
+    </div>
+  <% } else { %>
+    <a class="btn btn-google" href="/google/conectar">Conectar con Google Calendar</a>
+  <% } %>
+</div>
+<% } %>
+<%- include('partials/footer') %>

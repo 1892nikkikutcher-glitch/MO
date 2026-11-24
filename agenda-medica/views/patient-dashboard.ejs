@@ -1,0 +1,83 @@
+<%- include('partials/header') %>
+<div class="section-head"><h1>Hola, <%= user.name.split(' ')[0] %></h1><a class="btn" href="/medicos">Agendar nueva cita</a></div>
+
+<div class="dash-layout">
+  <section>
+    <h2>Próximas citas</h2>
+    <% if (!upcoming.length) { %>
+      <div class="card empty"><p>No tienes citas próximas.</p><a class="btn btn-outline" href="/medicos">Buscar médico</a></div>
+    <% } %>
+    <% upcoming.forEach(a => { %>
+      <div class="card appt">
+        <div class="appt-date">
+          <strong><%= t.formatDateLong(Date.parse(a.start_at), a.timezone) %></strong>
+          <span><%= t.timeInTz(Date.parse(a.start_at), a.timezone) %> – <%= t.timeInTz(Date.parse(a.end_at), a.timezone) %> h</span>
+        </div>
+        <div class="grow">
+          <h3><a href="/medicos/<%= a.doctor_id %>"><%= a.doctor_name %></a> <span class="badge <%= STATUS[a.status].cls %>"><%= STATUS[a.status].label %></span></h3>
+          <p class="muted"><%= a.service_name %> · <%= money(a.price, a.currency) %><%= a.address ? ' · ' + a.address : '' %></p>
+          <div class="actions">
+            <a class="btn btn-sm btn-outline" href="<%= a.googleUrl %>" target="_blank" rel="noopener">Agregar a Google Calendar</a>
+            <a class="btn btn-sm btn-outline" href="/citas/<%= a.id %>/ics">Descargar .ics</a>
+            <form method="post" action="/citas/<%= a.id %>/cancelar" class="inline" onsubmit="return confirm('¿Cancelar esta cita?')">
+              <input type="hidden" name="_csrf" value="<%= csrf %>">
+              <button class="btn btn-sm btn-danger">Cancelar</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    <% }) %>
+
+    <% if (past.length) { %>
+      <h2 class="mt">Historial</h2>
+      <div class="card">
+        <table class="table">
+          <% past.forEach(a => { %>
+            <tr><td><%= t.formatDateTime(Date.parse(a.start_at), a.timezone) %></td><td><%= a.doctor_name %></td><td><%= a.service_name %></td>
+              <td><span class="badge <%= STATUS[a.status].cls %>"><%= STATUS[a.status].label %></span></td></tr>
+          <% }) %>
+        </table>
+      </div>
+    <% } %>
+  </section>
+
+  <aside>
+    <div class="card">
+      <h2>Mis médicos</h2>
+      <% if (!myDoctors.length) { %><p class="muted small">Aquí aparecerán los médicos con los que agendes o que acepten tu invitación.</p><% } %>
+      <ul class="list">
+        <% myDoctors.forEach(d => { %>
+          <li><a href="/medicos/<%= d.id %>"><strong><%= d.name %></strong></a><br><small class="muted"><%= d.specialty %><%= d.city ? ' · ' + d.city : '' %></small></li>
+        <% }) %>
+      </ul>
+    </div>
+
+    <div class="card" id="invitar">
+      <h2>Invitar a mi médico</h2>
+      <p class="muted small">¿Tu médico no está en la plataforma? Envíale una solicitud para que se registre.</p>
+      <form method="post" action="/paciente/invitar">
+        <input type="hidden" name="_csrf" value="<%= csrf %>">
+        <label>Nombre del médico<input name="doctor_name" required placeholder="Dr. Juan Pérez"></label>
+        <label>Correo del médico<input type="email" name="doctor_email" placeholder="consultorio@correo.com"></label>
+        <label>WhatsApp del médico<input type="tel" name="doctor_phone" placeholder="+52 55 1234 5678"></label>
+        <label>Mensaje (opcional)<textarea name="message" rows="2" placeholder="Doctor, me gustaría poder agendar con usted en línea."></textarea></label>
+        <button class="btn btn-block">Enviar invitación</button>
+      </form>
+      <% if (invitations.length) { %>
+        <h3 class="mt">Invitaciones enviadas</h3>
+        <ul class="list">
+          <% invitations.forEach(i => { %>
+            <li>
+              <% if (i.status === 'accepted') { %>
+                <a href="/medicos/<%= i.doctor_user_id %>"><%= i.doctor_name %></a> <span class="badge ok">Registrado</span>
+              <% } else { %>
+                <a href="/paciente/invitaciones/<%= i.id %>"><%= i.doctor_name %></a> <span class="badge warn">Pendiente</span>
+              <% } %>
+            </li>
+          <% }) %>
+        </ul>
+      <% } %>
+    </div>
+  </aside>
+</div>
+<%- include('partials/footer') %>

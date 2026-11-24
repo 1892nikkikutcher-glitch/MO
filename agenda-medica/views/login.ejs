@@ -1,0 +1,14 @@
+<%- include('partials/header') %>
+<section class="card narrow auth">
+  <h1>Iniciar sesión</h1>
+  <form method="post" action="/login">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <input type="hidden" name="next" value="<%= next %>">
+    <label>Correo<input type="email" name="email" value="<%= email %>" required autocomplete="email"></label>
+    <label>Contraseña<input type="password" name="password" required autocomplete="current-password"></label>
+    <button class="btn btn-block">Entrar</button>
+  </form>
+  <p class="center small">¿Eres paciente nuevo? <a href="/registro<%= next ? '?next=' + encodeURIComponent(next) : '' %>">Crea tu cuenta</a><br>
+  ¿Eres médico? <a href="/registro/medico">Registra tu consultorio</a></p>
+</section>
+<%- include('partials/footer') %>

@@ -1,0 +1,150 @@
+<%- include('partials/header') %>
+<div class="profile-layout">
+  <section>
+    <div class="card profile-head">
+      <div class="avatar avatar-lg"><%= doc.name.replace(/^(dr|dra)\.?\s+/i, '').split(' ').map(w => w[0]).slice(0, 2).join('') %></div>
+      <div>
+        <h1><%= doc.name %></h1>
+        <p class="muted"><%= doc.specialty %><%= doc.license_number ? ' · Cédula ' + doc.license_number : '' %></p>
+        <% if (doc.address || doc.city) { %><p>📍 <%= [doc.address, doc.city].filter(Boolean).join(', ') %></p><% } %>
+      </div>
+    </div>
+    <% if (doc.bio) { %><div class="card"><h2>Acerca de</h2><p class="pre"><%= doc.bio %></p></div><% } %>
+
+    <div class="card">
+      <h2>Servicios y costos</h2>
+      <table class="table">
+        <thead><tr><th>Servicio</th><th>Duración</th><th class="right">Precio</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Consulta</strong></td><td><%= doc.consultation_minutes %> min</td><td class="right"><%= money(doc.consultation_fee, doc.currency) %></td></tr>
+          <% treatments.forEach(tr => { %>
+            <tr><td><strong><%= tr.name %></strong><% if (tr.description) { %><br><small class="muted"><%= tr.description %></small><% } %></td>
+              <td><%= tr.duration_minutes %> min</td><td class="right"><%= money(tr.price, doc.currency) %></td></tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Días y horarios de atención</h2>
+      <% if (!schedule.length) { %><p class="muted">El médico aún no publica su horario.</p><% } else { %>
+      <ul class="hours">
+        <% [1,2,3,4,5,6,0].forEach(w => { const b = schedule.filter(s => s.weekday === w); %>
+          <li><span><%= t.WEEKDAYS[w] %></span><span class="<%= b.length ? '' : 'muted' %>"><%= b.length ? b.map(s => `${s.start_time}–${s.end_time}`).join(' y ') : 'Cerrado' %></span></li>
+        <% }) %>
+      </ul>
+      <p class="muted small">Horario de <%= doc.timezone.replace('_', ' ') %>.</p>
+      <% } %>
+    </div>
+  </section>
+
+  <aside class="card booking" id="reservar">
+    <h2>Reservar cita</h2>
+    <% if (user && user.role === 'doctor') { %>
+      <p class="muted">Inicia sesión con una cuenta de paciente para reservar.</p>
+    <% } %>
+    <form method="post" action="/citas" id="booking-form">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <input type="hidden" name="doctor_id" value="<%= doc.id %>">
+      <input type="hidden" name="start" id="start">
+
+      <label>Servicio
+        <select name="treatment_id" id="treatment">
+          <option value="">Consulta · <%= doc.consultation_minutes %> min · <%= money(doc.consultation_fee, doc.currency) %></option>
+          <% treatments.forEach(tr => { %>
+            <option value="<%= tr.id %>" <%= selectedTreatment === tr.id ? 'selected' : '' %>><%= tr.name %> · <%= tr.duration_minutes %> min · <%= money(tr.price, doc.currency) %></option>
+          <% }) %>
+        </select>
+      </label>
+
+      <label>Fecha</label>
+      <div class="days" id="days"></div>
+      <input type="date" id="date" min="<%= today %>" max="<%= maxDate %>" value="<%= today %>" aria-label="Elegir otra fecha">
+
+      <label>Horario disponible</label>
+      <div id="slots" class="slots"><p class="muted">Cargando…</p></div>
+      <p id="gwarn" class="small warn-text" hidden></p>
+
+      <label>Motivo de consulta / notas (opcional)
+        <textarea name="notes" rows="3" maxlength="1000" placeholder="Ej. dolor de espalda desde hace 2 semanas"></textarea>
+      </label>
+
+      <div id="summary" class="summary" hidden></div>
+      <% if (user && user.role === 'patient') { %>
+        <button class="btn btn-block" id="submit" disabled>Confirmar cita</button>
+      <% } else if (!user) { %>
+        <a class="btn btn-block" href="/login?next=/medicos/<%= doc.id %>%23reservar">Inicia sesión para reservar</a>
+        <p class="small center">¿No tienes cuenta? <a href="/registro?next=/medicos/<%= doc.id %>%23reservar">Regístrate gratis</a></p>
+      <% } %>
+    </form>
+  </aside>
+</div>
+
+<script>
+(() => {
+  const doctorId = <%= doc.id %>;
+  const tz = <%- JSON.stringify(doc.timezone) %>;
+  const today = <%- JSON.stringify(today) %>;
+  const maxDate = <%- JSON.stringify(maxDate) %>;
+  const workdays = new Set(<%- JSON.stringify([...new Set(schedule.map(s => s.weekday))]) %>);
+  const $ = id => document.getElementById(id);
+  const dateInput = $('date'), slotsBox = $('slots'), startInput = $('start'), submit = $('submit'), summary = $('summary');
+
+  function addDays(d, n) { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
+  const dayFmt = new Intl.DateTimeFormat('es-MX', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const longFmt = new Intl.DateTimeFormat('es-MX', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+
+  // Botones rápidos con los próximos 14 días
+  const days = $('days');
+  for (let i = 0; i < 14; i++) {
+    const d = addDays(today, i);
+    if (d > maxDate) break;
+    const wd = new Date(d + 'T00:00:00Z').getUTCDay();
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'day' + (workdays.has(wd) ? '' : ' closed'); b.dataset.date = d;
+    const parts = Object.fromEntries(dayFmt.formatToParts(new Date(d + 'T00:00:00Z')).map(p => [p.type, p.value.replace('.', '')]));
+    const [w, n, m] = [parts.weekday, parts.day, parts.month];
+    b.innerHTML = `<small>${w}</small><strong>${n}</strong><small>${m}</small>`;
+    b.onclick = () => { dateInput.value = d; load(); };
+    days.appendChild(b);
+  }
+
+  async function load() {
+    const fecha = dateInput.value;
+    document.querySelectorAll('.day').forEach(b => b.classList.toggle('active', b.dataset.date === fecha));
+    startInput.value = ''; if (submit) submit.disabled = true; summary.hidden = true;
+    slotsBox.innerHTML = '<p class="muted">Cargando…</p>';
+    const tr = $('treatment').value;
+    try {
+      const r = await fetch(`/api/medicos/${doctorId}/disponibilidad?fecha=${fecha}&tratamiento=${tr}`);
+      const data = await r.json();
+      $('gwarn').hidden = !data.googleWarning; $('gwarn').textContent = data.googleWarning || '';
+      if (!data.slots || !data.slots.length) { slotsBox.innerHTML = `<p class="muted">${data.reason || data.error || 'Sin horarios'}</p>`; return; }
+      slotsBox.innerHTML = '';
+      data.slots.forEach(s => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'slot'; b.textContent = s.label;
+        b.onclick = () => {
+          document.querySelectorAll('.slot').forEach(x => x.classList.remove('active'));
+          b.classList.add('active'); startInput.value = s.start; if (submit) submit.disabled = false;
+          const svc = $('treatment').selectedOptions[0].textContent.trim();
+          summary.hidden = false;
+          summary.innerHTML = `<strong>${longFmt.format(new Date(fecha + 'T00:00:00Z'))}, ${s.label} h</strong><br>${svc.replace(/</g, '&lt;')}`;
+        };
+        slotsBox.appendChild(b);
+      });
+    } catch { slotsBox.innerHTML = '<p class="muted">No se pudo cargar la disponibilidad.</p>'; }
+  }
+
+  dateInput.onchange = load;
+  $('treatment').onchange = load;
+  // Si hoy no hay horario, salta al siguiente día laboral
+  if (workdays.size) {
+    let d = today;
+    for (let i = 0; i < 14 && !workdays.has(new Date(d + 'T00:00:00Z').getUTCDay()); i++) d = addDays(d, 1);
+    dateInput.value = d;
+  }
+  load();
+})();
+</script>
+<%- include('partials/footer') %>

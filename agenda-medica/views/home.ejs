@@ -1,0 +1,30 @@
+<%- include('partials/header') %>
+<section class="hero">
+  <div>
+    <h1>Agenda tu cita médica en segundos</h1>
+    <p class="lead">Consulta horarios disponibles, costos y tratamientos de tu médico y reserva en línea. Las citas se sincronizan con Google Calendar.</p>
+    <form action="/medicos" class="search">
+      <input name="q" placeholder="Nombre, especialidad o ciudad" aria-label="Buscar médico">
+      <button class="btn">Buscar</button>
+    </form>
+  </div>
+  <div class="card hero-card">
+    <h3>¿Tu médico aún no está aquí?</h3>
+    <p class="muted">Envíale una invitación desde tu cuenta. Cuando se registre, te avisamos y podrás agendar con él.</p>
+    <a class="btn btn-outline" href="<%= user && user.role === 'patient' ? '/paciente#invitar' : '/registro?next=/paciente%23invitar' %>">Invitar a mi médico</a>
+  </div>
+</section>
+
+<section class="features">
+  <div class="feature"><span class="ico">🗓️</span><h3>Disponibilidad real</h3><p class="muted">Horarios calculados con la agenda del médico y su Google Calendar.</p></div>
+  <div class="feature"><span class="ico">💳</span><h3>Costos claros</h3><p class="muted">Precio de consulta y de cada tratamiento antes de reservar.</p></div>
+  <div class="feature"><span class="ico">✉️</span><h3>Invita a tu médico</h3><p class="muted">Por correo o WhatsApp, con un enlace de registro personalizado.</p></div>
+</section>
+
+<% if (doctors.length) { %>
+<section>
+  <div class="section-head"><h2>Médicos en la plataforma</h2><a href="/medicos">Ver todos ›</a></div>
+  <div class="grid"><% doctors.forEach(d => { %><%- include('partials/doctor-card', { d }) %><% }) %></div>
+</section>
+<% } %>
+<%- include('partials/footer') %>
