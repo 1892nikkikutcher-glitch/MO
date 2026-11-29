@@ -6,8 +6,8 @@
 
 import { redondearDinero } from "./dinero";
 import { fechaPagoAIso, sumarRango, type FinanzasConfig } from "./metas";
-import { sumarRangoPorFormaPago } from "./fondosFinancieros";
-import { claveDeResumen } from "./finanzasIncrementos";
+import { sumarRangoPagosRealizados, sumarRangoPorFormaPago } from "./fondosFinancieros";
+import { claveDeResumen, type DeltasFinanzas } from "./finanzasIncrementos";
 import type { Pago } from "./patientData";
 
 export type ResultadoRecalculo = {
@@ -79,3 +79,69 @@ export function cobradoTotal(f: FinanzasConfig): number {
 }
 
 export { sumarRango };
+
+// ---------- Completar el resumen sin quitar nada ----------
+
+/** ¿El resumen de cobros y la bitácora de Pagos realizados (lo que ve Reportes → Pagos) suman distinto desde que existe la
+ * bitácora? Es la señal barata de que un cobro quedó fuera del resumen; no dice cuál ni de cuánto. */
+export function resumenDesalineadoConBitacora(
+  finanzas: FinanzasConfig,
+  bitacora: { pago: { fecha: string; formaPago: string; total: number } }[],
+  desdeISO: string
+): boolean {
+  if (bitacora.length === 0) return false;
+  const desde = new Date(`${desdeISO}T00:00:00`);
+  const hasta = new Date(8640000000000000);
+  const enResumen = sumarRangoPorFormaPago(finanzas.porFechaYFormaPago ?? {}, desde, hasta);
+  const enBitacora = sumarRangoPagosRealizados(bitacora, desde, hasta);
+  return Math.abs(enResumen.efectivo - enBitacora.efectivo) >= 0.01 || Math.abs(enResumen.electronico - enBitacora.electronico) >= 0.01;
+}
+
+export type DeltasParaCompletar = DeltasFinanzas;
+
+/** Lo que le FALTA al resumen guardado respecto de los pagos reales, celda por celda (fecha, médico, forma de pago):
+ * solo cantidades positivas. Si el resumen trae MÁS que los pagos en alguna celda, se deja tal cual: completar nunca
+ * resta ni borra nada. Se aplica como incremento atómico (igual que cada pago nuevo), así que no pisa lo que otro
+ * aparato esté sumando al mismo tiempo. `faltante` es la suma de pesos que se agregan por día. */
+export function deltasParaCompletar(guardado: FinanzasConfig, real: FinanzasConfig): { deltas: DeltasFinanzas | null; faltante: number } {
+  const falta = (g: number | undefined, r: number) => redondearDinero(r - (g ?? 0));
+
+  const plano = (g: Record<string, number> | undefined, r: Record<string, number> | undefined) => {
+    const salida: Record<string, number> = {};
+    for (const [k, v] of Object.entries(r ?? {})) {
+      const d = falta(g?.[k], v);
+      if (d > 0) salida[k] = d;
+    }
+    return salida;
+  };
+  const doble = (g: Record<string, Record<string, number>> | undefined, r: Record<string, Record<string, number>> | undefined) => {
+    const salida: Record<string, Record<string, number>> = {};
+    for (const [k, interno] of Object.entries(r ?? {})) {
+      const d = plano(g?.[k], interno);
+      if (Object.keys(d).length > 0) salida[k] = d;
+    }
+    return salida;
+  };
+  const triple = (
+    g: Record<string, Record<string, Record<string, number>>> | undefined,
+    r: Record<string, Record<string, Record<string, number>>> | undefined
+  ) => {
+    const salida: Record<string, Record<string, Record<string, number>>> = {};
+    for (const [k, interno] of Object.entries(r ?? {})) {
+      const d = doble(g?.[k], interno);
+      if (Object.keys(d).length > 0) salida[k] = d;
+    }
+    return salida;
+  };
+
+  const deltas: DeltasFinanzas = {
+    porFecha: plano(guardado.porFecha, real.porFecha),
+    pagosCountPorFecha: plano(guardado.pagosCountPorFecha, real.pagosCountPorFecha ?? {}),
+    porFechaYFormaPago: doble(guardado.porFechaYFormaPago, real.porFechaYFormaPago),
+    porFechaYMedico: doble(guardado.porFechaYMedico, real.porFechaYMedico),
+    porFechaMedicoYFormaPago: triple(guardado.porFechaMedicoYFormaPago, real.porFechaMedicoYFormaPago),
+  };
+  const hayAlgo = Object.values(deltas).some((m) => Object.keys(m).length > 0);
+  const faltante = redondearDinero(Object.values(deltas.porFecha).reduce((s, v) => s + v, 0));
+  return { deltas: hayAlgo ? deltas : null, faltante };
+}

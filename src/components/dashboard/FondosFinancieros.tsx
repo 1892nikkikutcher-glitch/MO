@@ -247,7 +247,7 @@ function RevisarContraPagos({
  * porcentajes son fijos (definidos por el usuario), no editables desde
  * aquí todavía. */
 export default function FondosFinancieros() {
-  const { puedeVerFinanzas, finanzas, recursos, resumenCobrosFallo, pagosRealizados } = usePatientData();
+  const { puedeVerFinanzas, finanzas, recursos, resumenCobrosFallo, resumenCompletado, pagosRealizados } = usePatientData();
   const { oculto } = usePrivacidad();
   const [vista, setVista] = useState<VistaFondos>("mes");
   // Ancla independiente de "hoy": las flechas la mueven, pero
@@ -259,6 +259,7 @@ export default function FondosFinancieros() {
   const [revisando, setRevisando] = useState(false);
   // Doctor elegido ("" = todos): el reparto de sobres se ve de toda la clínica o solo de lo que cobró ese doctor.
   const [medicoSel, setMedicoSel] = useState("");
+  const [avisoCompletadoCerrado, setAvisoCompletadoCerrado] = useState(false);
 
   if (!puedeVerFinanzas) return null;
 
@@ -358,6 +359,18 @@ export default function FondosFinancieros() {
           <strong className="font-semibold">Un cobro no se alcanzó a sumar a este cuadro.</strong> El pago
           quedó guardado en el expediente y el dinero no se perdió; lo que está corto es el total de aquí.
           Revísalo contra los pagos reales y corrígelo.
+        </div>
+      )}
+      {resumenCompletado !== null && !avisoCompletadoCerrado && (
+        <div role="status" className="mb-3 flex items-start justify-between gap-3 rounded-lg border border-success/40 bg-success/10 px-3 py-2 text-xs leading-relaxed text-ink/80">
+          <span>
+            <strong className="font-semibold">Se completó el resumen de cobros con los pagos reales.</strong>{" "}
+            {resumenCompletado > 0 ? (oculto ? "Faltaba dinero de varios pagos en este cuadro" : `Faltaban ${formatCurrency(resumenCompletado)} de pagos en este cuadro`) : "Faltaba el desglose de algunos pagos en este cuadro"}
+            ; ya quedó sumado. No se borró ni se cambió ningún pago.
+          </span>
+          <button onClick={() => setAvisoCompletadoCerrado(true)} aria-label="Cerrar aviso" className="shrink-0 text-ink/50 hover:text-ink">
+            ✕
+          </button>
         </div>
       )}
       {noCuadraConReporte && (

@@ -99,7 +99,8 @@ import { migrarIdentidadDoctor } from "@/lib/migracionIdentidadDoctor";
 import { asegurarMedicoAdministrador } from "@/lib/medicoAdministrador";
 import { estamparNuevos } from "@/lib/autoriaRegistros";
 import { aplicarMovimientosAPagos, controlesPorError, type PropuestaControl } from "@/lib/controlesPorError";
-import { construirFinanzasDesdePagos, type ResultadoRecalculo } from "@/lib/finanzasRecalculo";
+import { construirFinanzasDesdePagos, deltasParaCompletar, resumenDesalineadoConBitacora, type ResultadoRecalculo } from "@/lib/finanzasRecalculo";
+import { PAGOS_REALIZADOS_DESDE } from "@/lib/fondosFinancieros";
 import { MENSAJE_ROL_SIN_PERMISO_ELIMINAR, puedeEliminarConRol } from "@/lib/permisosRol";
 import {
   archivarYEliminar,
@@ -821,6 +822,8 @@ type PatientDataContextValue = {
   /** true si alguna suma al resumen de cobros no se pudo guardar en esta
    * sesión: los totales por día están cortos y hay que reconstruirlos. */
   resumenCobrosFallo: boolean;
+  /** Pesos que se le agregaron al resumen al completarse solo contra los pagos reales (null = no hizo falta o aún no pasa). */
+  resumenCompletado: number | null;
   /** Lee los pagos reales de todos los expedientes y arma el resumen de cobros que
    * debería existir, SIN guardar nada: devuelve lo guardado y lo reconstruido para
    * compararlos (ver FondosFinancieros → "Revisar contra los pagos reales"). */
@@ -1202,11 +1205,14 @@ export function PatientDataProvider({
   );
   // Solo de lectura desde aquí: el resumen de cobros ya no se sobreescribe
   // con la copia local, se le mandan incrementos (ver registrarDeltaFinanzas).
-  const [finanzas] = useFirestoreDoc<FinanzasConfig>(clinicUid, "finanzas", finanzasInicial);
+  const [finanzas, , finanzasCargadas] = useFirestoreDoc<FinanzasConfig>(clinicUid, "finanzas", finanzasInicial);
   /** Una suma al resumen de cobros que no se pudo guardar. Mientras esté
    * encendida, lo que enseñan Fondos y Corte de Caja está corto respecto de
    * los pagos reales, y la única reparación es reconstruirlo. */
   const [resumenCobrosFallo, setResumenCobrosFallo] = useState(false);
+  /** Pesos que el resumen de cobros recibió de golpe al completarse solo contra los pagos reales (ver el efecto de abajo). */
+  const [resumenCompletado, setResumenCompletado] = useState<number | null>(null);
+  const completandoResumen = useRef(false);
   const [estadisticas, setEstadisticas] = useFirestoreDoc<EstadisticasGlobales>(
     clinicUid,
     "estadisticas",
@@ -2491,6 +2497,54 @@ export function PatientDataProvider({
     setResumenCobrosFallo(false);
   };
 
+  // El resumen de cobros (de donde salen Fondos y el Corte de Caja) a veces se queda corto respecto de los pagos reales:
+  // un cobro que no pasó por la suma al registrarse, o días de antes de que existiera el desglose por doctor. Aquí se
+  // repara solo, una vez al día como máximo y solo para el administrador, y SIN quitar nada: se leen los pagos reales y
+  // únicamente se SUMA lo que le falte al resumen (como incremento, igual que cada pago nuevo). Si en alguna celda el
+  // resumen trae más que los pagos, se deja tal cual. Los pagos, recibos y expedientes no se tocan.
+  useEffect(() => {
+    if (!clinicUid || rol !== "admin" || !finanzasCargadas || patients.length === 0 || completandoResumen.current) return;
+    if (!resumenDesalineadoConBitacora(finanzas, pagosRealizados, PAGOS_REALIZADOS_DESDE)) return;
+    const llave = `mo:resumen-cobros-completado:${clinicUid}`;
+    try {
+      if (Date.now() - Number(localStorage.getItem(llave) ?? 0) < 24 * 60 * 60 * 1000) return;
+    } catch {
+      // Sin almacenamiento local no hay forma de limitar la frecuencia: se intenta solo una vez por sesión.
+    }
+    // Se espera un momento: justo después de registrar un pago la bitácora ya lo trae y el resumen tarda en recibir su
+    // suma, y eso se vería como un descuadre que no lo es. Si algo cambia en ese lapso, el efecto se reinicia.
+    const espera = setTimeout(() => {
+      try {
+        localStorage.setItem(llave, String(Date.now()));
+      } catch {
+        // ver arriba
+      }
+      completar();
+    }, 20000);
+    const completar = () => {
+      completandoResumen.current = true;
+      (async () => {
+        try {
+          const reconstruido = await revisarFinanzasContraPagos();
+          // La base se vuelve a leer del servidor para no completar sobre una copia vieja.
+          const ref = doc(db, `users/${clinicUid}/config/finanzas`);
+          const guardado = ((await getDoc(ref)).data() ?? finanzasInicial) as FinanzasConfig;
+          const { deltas, faltante } = deltasParaCompletar(guardado, reconstruido.nuevo);
+          if (!deltas) return;
+          await setDoc(ref, aIncrementos(deltas, increment), { merge: true });
+          setResumenCompletado(faltante);
+          setResumenCobrosFallo(false);
+        } catch (err) {
+          console.error("No se pudo completar el resumen de cobros contra los pagos reales", err);
+        } finally {
+          completandoResumen.current = false;
+        }
+      })();
+    };
+    return () => clearTimeout(espera);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clinicUid, rol, finanzasCargadas, patients.length, finanzas, pagosRealizados]);
+
   const quitarPresupuestosDeCitasNoAtendidas = async (items: PresupuestoDeCitaNoAtendida[]) => {
     const citasPorId = new Map<string, CitaMinima>(citas.map((c) => [c.id, c]));
     const porPaciente = new Map<string, Set<string>>();
@@ -3422,6 +3476,7 @@ export function PatientDataProvider({
         unirPresupuestoDuplicado,
         revisarFinanzasContraPagos,
         resumenCobrosFallo,
+        resumenCompletado,
         aplicarFinanzasRecalculadas,
         corregirControlPorError,
         restaurarDePapelera,
