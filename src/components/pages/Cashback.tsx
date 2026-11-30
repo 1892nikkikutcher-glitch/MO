@@ -3,7 +3,16 @@
 import { useMemo, useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
 import { formatCurrency } from "@/lib/patientData";
-import { aprobarSolo, resumenCashbackDePaciente, totalesCashback, type CashbackConfig } from "@/lib/cashback";
+import { toISODate } from "@/lib/agendaHelpers";
+import {
+  aprobarSolo,
+  errorEnPorcentajesPorFecha,
+  porcentajeCashbackEn,
+  resumenCashbackDePaciente,
+  totalesCashback,
+  type CashbackConfig,
+  type PorcentajeCashbackPorFecha,
+} from "@/lib/cashback";
 import { mensajeSaldoWhatsApp, terminosCashback } from "@/lib/cashbackTextos";
 import { FilaMovimientoCashback } from "./CashbackComponentes";
 
@@ -19,6 +28,11 @@ function diasHasta(iso: string): number {
 }
 
 type FormConfig = { aprobarAutomaticamente: boolean; activo: boolean; porcentaje: string; vigenciaMeses: string; transferible: boolean; porcentajeMaxCanje: string; topeCanjePorVisita: string; saldoMaximo: string; liberarSiguienteDia: boolean };
+
+type FilaFecha = { id: string; desde: string; hasta: string; porcentaje: string; motivo: string };
+
+const aFilas = (reglas: PorcentajeCashbackPorFecha[] | undefined): FilaFecha[] =>
+  (reglas ?? []).map((r) => ({ id: r.id, desde: r.desde, hasta: r.hasta, porcentaje: String(r.porcentaje), motivo: r.motivo ?? "" }));
 
 /** Módulo Cashback: configuración del programa, saldo por aprobar, saldos por paciente, saldos por vencer y términos para el paciente. */
 export default function Cashback() {
@@ -37,6 +51,11 @@ export default function Cashback() {
   const [guardado, setGuardado] = useState(false);
   const [error, setError] = useState("");
   const [copiado, setCopiado] = useState(false);
+  // Las fechas con otro porcentaje se editan aparte y se guardan con su propio botón.
+  const [fechas, setFechas] = useState<FilaFecha[]>(() => aFilas(cashbackConfig.porcentajesPorFecha));
+  const [fechasSinGuardar, setFechasSinGuardar] = useState(false);
+  const [fechasGuardadas, setFechasGuardadas] = useState(false);
+  const [errorFechas, setErrorFechas] = useState("");
 
   const pendientes = useMemo(
     () => cashbackMovimientos.filter((m) => m.estado === "pendiente").sort((a, b) => a.creadoEn.localeCompare(b.creadoEn)),
@@ -110,6 +129,16 @@ export default function Cashback() {
     if (!(vigencia >= 0 && Number.isInteger(vigencia))) return setError("La vigencia son meses enteros (0 = no vence).");
     if (!(maxCanje >= 0 && maxCanje <= 100)) return setError("El porcentaje máximo por atención debe estar entre 0 y 100 (0 = sin límite).");
     if (!(tope >= 0) || !(saldoMax >= 0)) return setError("Los topes en pesos no pueden ser negativos (0 = sin límite).");
+    // El porcentaje de retorno vale para TODOS los pagos nuevos: un cambio por error (13 en vez de 3) regala dinero a todos.
+    if (
+      porcentaje !== cashbackConfig.porcentaje &&
+      !window.confirm(
+        `El porcentaje de Cashback de todos los días pasará de ${cashbackConfig.porcentaje}% a ${porcentaje}% en los pagos nuevos, desde hoy.\n\n` +
+          "Si solo quieres otro porcentaje para un día o un periodo, usa «Fechas con otro porcentaje», más abajo.\n\n¿Guardar el cambio?"
+      )
+    ) {
+      return;
+    }
     const nueva: CashbackConfig = {
       activo: form.activo,
       porcentaje,
@@ -120,11 +149,51 @@ export default function Cashback() {
       saldoMaximo: saldoMax,
       liberarSiguienteDia: form.liberarSiguienteDia,
       aprobarAutomaticamente: form.aprobarAutomaticamente,
+      ...(cashbackConfig.porcentajesPorFecha ? { porcentajesPorFecha: cashbackConfig.porcentajesPorFecha } : {}),
     };
     setCashbackConfig(nueva);
     setError("");
     setGuardado(true);
   };
+
+  const cambiarFecha = (id: string, cambios: Partial<FilaFecha>) => {
+    setFechas((f) => f.map((x) => (x.id === id ? { ...x, ...cambios } : x)));
+    setFechasSinGuardar(true);
+    setFechasGuardadas(false);
+    setErrorFechas("");
+  };
+  const agregarFecha = () => {
+    const hoy = toISODate(new Date());
+    setFechas((f) => [...f, { id: `pf-${Date.now()}`, desde: hoy, hasta: hoy, porcentaje: "", motivo: "" }]);
+    setFechasSinGuardar(true);
+    setFechasGuardadas(false);
+    setErrorFechas("");
+  };
+  const quitarFecha = (id: string) => {
+    setFechas((f) => f.filter((x) => x.id !== id));
+    setFechasSinGuardar(true);
+    setFechasGuardadas(false);
+    setErrorFechas("");
+  };
+  const guardarFechas = () => {
+    if (fechas.some((f) => f.porcentaje.trim() === "")) return setErrorFechas("Escribe el porcentaje de cada fecha (0 = ese día no genera cashback).");
+    const reglas: PorcentajeCashbackPorFecha[] = fechas.map((f) => ({
+      id: f.id,
+      desde: f.desde,
+      hasta: f.hasta || f.desde,
+      porcentaje: Number(f.porcentaje),
+      ...(f.motivo.trim() ? { motivo: f.motivo.trim() } : {}),
+    }));
+    const problema = errorEnPorcentajesPorFecha(reglas);
+    if (problema) return setErrorFechas(problema);
+    // Se parte de la configuración ya guardada: lo que esté a medias en el formulario de arriba no se guarda aquí.
+    setCashbackConfig({ ...cashbackConfig, porcentajesPorFecha: reglas });
+    setErrorFechas("");
+    setFechasSinGuardar(false);
+    setFechasGuardadas(true);
+  };
+  const hoyIso = toISODate(new Date());
+  const porcentajeHoy = porcentajeCashbackEn(cashbackConfig, hoyIso);
   const ejemplo = (Number(form.porcentaje) || 0) * 10;
 
   const copiarTerminos = async () => {
@@ -224,6 +293,73 @@ export default function Cashback() {
           </button>
           {guardado && <span className="text-sm text-success">Guardado</span>}
           {error && <span className="text-sm text-danger">{error}</span>}
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-edge/10 bg-surface p-6">
+        <h3 className="text-sm font-semibold uppercase tracking-wide text-ink/60">Fechas con otro porcentaje</h3>
+        <p className="mt-1 text-xs text-ink/40">
+          Para una promoción de un día o de un periodo (el Buen Fin, un aniversario…), pon aquí el porcentaje y las fechas. Cuenta según la fecha del pago; los demás días se usa el porcentaje general ({cashbackConfig.porcentaje}%), sin que
+          tengas que cambiarlo ni regresarlo después. Un 0 significa que ese día no genera cashback.
+        </p>
+        <p className="mt-2 text-xs text-ink/60">
+          Hoy se aplica <span className="font-semibold text-ink">{porcentajeHoy}%</span>
+          {porcentajeHoy !== cashbackConfig.porcentaje ? " (fecha especial)" : ""}.
+        </p>
+
+        {fechas.length === 0 ? (
+          <p className="mt-4 text-sm text-ink/50">No hay fechas con otro porcentaje. Todos los días se aplica {cashbackConfig.porcentaje}%.</p>
+        ) : (
+          <ul className="mt-4 space-y-3">
+            {fechas.map((f) => (
+              <li key={f.id} className="grid grid-cols-2 items-end gap-3 rounded-xl border border-edge/10 bg-inset p-3 sm:grid-cols-[1fr_1fr_6rem_2fr_auto]">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-ink/60">Desde</label>
+                  <input
+                    type="date"
+                    value={f.desde}
+                    onChange={(e) => cambiarFecha(f.id, { desde: e.target.value, ...(f.hasta < e.target.value ? { hasta: e.target.value } : {}) })}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-ink/60">Hasta</label>
+                  <input type="date" min={f.desde} value={f.hasta} onChange={(e) => cambiarFecha(f.id, { hasta: e.target.value })} className={inputClass} />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-ink/60">Porcentaje</label>
+                  <div className="flex items-center gap-1">
+                    <input type="number" min={0} max={100} step="0.5" value={f.porcentaje} onChange={(e) => cambiarFecha(f.id, { porcentaje: e.target.value })} className={inputClass} />
+                    <span className="text-sm text-ink/60">%</span>
+                  </div>
+                </div>
+                <div className="col-span-2 sm:col-span-1">
+                  <label className="mb-1 block text-xs font-medium text-ink/60">Motivo (opcional)</label>
+                  <input type="text" value={f.motivo} placeholder="Ej. Buen Fin" onChange={(e) => cambiarFecha(f.id, { motivo: e.target.value })} className={inputClass} />
+                </div>
+                <button
+                  onClick={() => quitarFecha(f.id)}
+                  aria-label="Quitar esta fecha"
+                  title="Quitar esta fecha"
+                  className="col-span-2 rounded-lg border border-edge/10 px-3 py-2 text-sm text-ink/60 hover:text-danger sm:col-span-1"
+                >
+                  Quitar
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button onClick={agregarFecha} className="rounded-lg border border-edge/15 px-4 py-2 text-sm font-medium text-ink/70 hover:text-ink">
+            + Agregar fecha
+          </button>
+          <button onClick={guardarFechas} className="rounded-lg border border-accent/60 bg-accent/15 px-4 py-2 text-sm font-semibold text-accent hover:bg-accent/25">
+            Guardar
+          </button>
+          {fechasSinGuardar && !errorFechas && <span className="text-sm text-warning">Hay cambios sin guardar</span>}
+          {fechasGuardadas && !fechasSinGuardar && <span className="text-sm text-success">Guardado</span>}
+          {errorFechas && <span className="text-sm text-danger">{errorFechas}</span>}
         </div>
       </div>
 

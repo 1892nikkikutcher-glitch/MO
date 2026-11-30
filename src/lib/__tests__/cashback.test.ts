@@ -9,6 +9,9 @@ import {
   cashbackConfigInicial,
   APROBADO_AUTOMATICO,
   crearTransferencia,
+  errorEnPorcentajesPorFecha,
+  movimientoGenerado,
+  porcentajeCashbackEn,
   resumenCashbackDePaciente,
   totalesCashback,
   espacioParaAcumular,
@@ -64,6 +67,69 @@ describe("cálculo del cashback", () => {
   it("solo cuenta lo pagado en tratamientos, y nada si se pagó con cashback", () => {
     expect(baseCashbackDePago(pago("a", "01/10/2026", [{ monto: 800 }, { monto: 200, ligado: false }]))).toBe(800);
     expect(baseCashbackDePago(pago("b", "01/10/2026", [{ monto: 500 }], FORMA_PAGO_CASHBACK))).toBe(0);
+  });
+});
+
+describe("porcentaje de cashback por fecha", () => {
+  const conFechas: CashbackConfig = {
+    ...config,
+    porcentajesPorFecha: [
+      { id: "bf", desde: "2026-11-13", hasta: "2026-11-16", porcentaje: 10, motivo: "Buen Fin" },
+      { id: "dia", desde: "2026-12-24", hasta: "2026-12-24", porcentaje: 0 },
+    ],
+  };
+
+  it("usa el de la fecha especial dentro del periodo (extremos incluidos) y el general fuera de él", () => {
+    expect(porcentajeCashbackEn(conFechas, "2026-11-12")).toBe(3);
+    expect(porcentajeCashbackEn(conFechas, "2026-11-13")).toBe(10);
+    expect(porcentajeCashbackEn(conFechas, "2026-11-15")).toBe(10);
+    expect(porcentajeCashbackEn(conFechas, "2026-11-16")).toBe(10);
+    expect(porcentajeCashbackEn(conFechas, "2026-11-17")).toBe(3);
+    expect(porcentajeCashbackEn(conFechas, "2026-12-24")).toBe(0);
+  });
+
+  it("sin fechas especiales (configuración anterior) siempre usa el general", () => {
+    expect(porcentajeCashbackEn(config, "2026-11-15")).toBe(3);
+  });
+
+  it("un pago de una fecha especial gana con el porcentaje de ese día, y deja anotado cuál fue", () => {
+    const g = movimientoGenerado(pago("p", "14/11/2026", [{ monto: 1000 }]), "p1", "Ana", conFechas, AHORA);
+    expect(g?.monto).toBe(100);
+    expect(g?.porcentaje).toBe(10);
+    expect(g?.fecha).toBe("2026-11-14");
+  });
+
+  it("el mismo pago un día normal gana con el general", () => {
+    const g = movimientoGenerado(pago("p", "20/11/2026", [{ monto: 1000 }]), "p1", "Ana", conFechas, AHORA);
+    expect(g?.monto).toBe(30);
+    expect(g?.porcentaje).toBe(3);
+  });
+
+  it("un día con 0% no genera cashback", () => {
+    expect(movimientoGenerado(pago("p", "24/12/2026", [{ monto: 1000 }]), "p1", "Ana", conFechas, AHORA)).toBeNull();
+  });
+
+  it("al corregir un pago de un día especial, el cashback conserva el porcentaje con el que nació", () => {
+    const original = pago("p", "14/11/2026", [{ monto: 1000 }]);
+    const antes = sincronizarCashbackConPagos([], "p1", "Ana", [], [original], conFechas, AHORA);
+    expect(antes[0].monto).toBe(100);
+    // Se corrige el monto del pago y, mientras tanto, quitaron la fecha especial: sigue valiendo el 10% con el que se ganó.
+    const corregido = pago("p", "14/11/2026", [{ monto: 2000 }]);
+    const despues = sincronizarCashbackConPagos(antes, "p1", "Ana", [original], [corregido], { ...conFechas, porcentajesPorFecha: [] }, AHORA);
+    expect(despues[0].monto).toBe(200);
+    expect(despues[0].porcentaje).toBe(10);
+  });
+
+  it("revisa las fechas antes de guardarlas", () => {
+    const ok = { id: "a", desde: "2026-11-13", hasta: "2026-11-16", porcentaje: 10 };
+    expect(errorEnPorcentajesPorFecha([ok])).toBeNull();
+    expect(errorEnPorcentajesPorFecha([])).toBeNull();
+    expect(errorEnPorcentajesPorFecha([{ ...ok, desde: "" }])).toMatch(/fecha de inicio/);
+    expect(errorEnPorcentajesPorFecha([{ ...ok, hasta: "2026-11-01" }])).toMatch(/antes/);
+    expect(errorEnPorcentajesPorFecha([{ ...ok, porcentaje: 101 }])).toMatch(/entre 0 y 100/);
+    expect(errorEnPorcentajesPorFecha([{ ...ok, porcentaje: -1 }])).toMatch(/entre 0 y 100/);
+    expect(errorEnPorcentajesPorFecha([ok, { id: "b", desde: "2026-11-16", hasta: "2026-11-20", porcentaje: 5 }])).toMatch(/se empalman/);
+    expect(errorEnPorcentajesPorFecha([ok, { id: "b", desde: "2026-11-17", hasta: "2026-11-20", porcentaje: 5 }])).toBeNull();
   });
 });
 

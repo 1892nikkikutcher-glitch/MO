@@ -17,10 +17,24 @@ export const FORMA_PAGO_CASHBACK = "Cashback";
 export const NOMBRES_ANTERIORES_FORMA_CASHBACK = ["Saldo Sonríe"];
 export const esFormaPagoCashback = (forma: string) => forma === FORMA_PAGO_CASHBACK || NOMBRES_ANTERIORES_FORMA_CASHBACK.includes(forma);
 
+/** Un porcentaje de cashback distinto para una fecha o un periodo (una promoción, el Buen Fin…). Aplica según la fecha del pago. */
+export type PorcentajeCashbackPorFecha = {
+  id: string;
+  /** Primer día, ISO (AAAA-MM-DD). */
+  desde: string;
+  /** Último día, ISO. Un solo día: igual a `desde`. */
+  hasta: string;
+  /** 0 = ese día no se genera cashback. */
+  porcentaje: number;
+  motivo?: string;
+};
+
 export type CashbackConfig = {
   activo: boolean;
-  /** 5 = 5% de lo efectivamente pagado en tratamientos ($50 por cada $1,000). */
+  /** 5 = 5% de lo efectivamente pagado en tratamientos ($50 por cada $1,000). Es el de todos los días que no tienen uno propio. */
   porcentaje: number;
+  /** Fechas con otro porcentaje. Opcional: la configuración guardada antes de esto no lo tiene. */
+  porcentajesPorFecha?: PorcentajeCashbackPorFecha[];
   /** Meses que dura el saldo desde que se aprueba. 0 = no vence. */
   vigenciaMeses: number;
   /** Si el paciente puede pasar su saldo a otra persona (por defecto no: un beneficio cerrado). */
@@ -52,6 +66,28 @@ export const cashbackConfigInicial: CashbackConfig = {
 /** La configuración guardada puede ser anterior a algún campo: lo que falte toma el valor de siempre. */
 export function normalizarConfigCashback(guardada: Partial<CashbackConfig> | null | undefined): CashbackConfig {
   return { ...cashbackConfigInicial, ...(guardada ?? {}) };
+}
+
+/** El porcentaje de cashback que corresponde a un pago de esta fecha: el de la fecha especial que la incluya, o el general. */
+export function porcentajeCashbackEn(config: Pick<CashbackConfig, "porcentaje" | "porcentajesPorFecha">, fechaIso: string): number {
+  const regla = (config.porcentajesPorFecha ?? []).find((r) => fechaIso >= r.desde && fechaIso <= (r.hasta || r.desde));
+  return regla ? regla.porcentaje : config.porcentaje;
+}
+
+const ES_FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Revisa las fechas con otro porcentaje antes de guardarlas: devuelve qué corregir, o null si todo está bien. */
+export function errorEnPorcentajesPorFecha(reglas: PorcentajeCashbackPorFecha[]): string | null {
+  for (const r of reglas) {
+    if (!ES_FECHA_ISO.test(r.desde) || !ES_FECHA_ISO.test(r.hasta)) return "Cada fila necesita su fecha de inicio y de fin.";
+    if (r.hasta < r.desde) return "La fecha de fin no puede ser antes que la de inicio.";
+    if (!(r.porcentaje >= 0 && r.porcentaje <= 100)) return "El porcentaje de cada fecha debe estar entre 0 y 100 (0 = ese día no genera cashback).";
+  }
+  const ordenadas = [...reglas].sort((a, b) => a.desde.localeCompare(b.desde));
+  for (let i = 1; i < ordenadas.length; i++) {
+    if (ordenadas[i].desde <= ordenadas[i - 1].hasta) return "Hay dos filas que se empalman en fechas: cada día solo puede tener un porcentaje.";
+  }
+  return null;
 }
 
 /** Lo que se puede cubrir con saldo en una atención: lo menor entre el saldo disponible, el % del valor de la atención y el tope por visita. */
@@ -152,9 +188,19 @@ export function aprobarSolo(m: MovimientoCashback, movimientos: MovimientoCashba
 export const idCashbackGenerado = (pagoId: string) => `cb-${pagoId}`;
 export const idCashbackCanje = (pagoId: string) => `cbc-${pagoId}`;
 
-export function movimientoGenerado(pago: Pago, patientId: string, patientName: string, config: CashbackConfig, ahoraIso: string): MovimientoCashback | null {
+/** `porcentajeFijo`: para recalcular un cashback ya generado con el porcentaje con el que nació, sin volver a buscarlo por fecha. */
+export function movimientoGenerado(
+  pago: Pago,
+  patientId: string,
+  patientName: string,
+  config: CashbackConfig,
+  ahoraIso: string,
+  porcentajeFijo?: number
+): MovimientoCashback | null {
   const base = baseCashbackDePago(pago);
-  const monto = calcularCashback(base, config.porcentaje);
+  const fecha = fechaPagoAIso(pago.fecha) ?? ahoraIso.slice(0, 10);
+  const porcentaje = porcentajeFijo ?? porcentajeCashbackEn(config, fecha);
+  const monto = calcularCashback(base, porcentaje);
   if (monto <= 0) return null;
   return {
     id: idCashbackGenerado(pago.id),
@@ -165,8 +211,8 @@ export function movimientoGenerado(pago: Pago, patientId: string, patientName: s
     monto,
     montoCalculado: monto,
     baseMonto: base,
-    porcentaje: config.porcentaje,
-    fecha: fechaPagoAIso(pago.fecha) ?? ahoraIso.slice(0, 10),
+    porcentaje,
+    fecha,
     creadoEn: ahoraIso,
     pagoId: pago.id,
   };
@@ -464,12 +510,12 @@ export function sincronizarCashbackConPagos(
         if (nuevo) poner(config.aprobarAutomaticamente ? aprobarSolo(nuevo, resultado, config, ahoraIso) : nuevo);
       }
     } else if (generado.estado === "pendiente" && generado.monto === generado.montoCalculado) {
-      const recalculado = movimientoGenerado(pago, patientId, patientName, { ...config, porcentaje: generado.porcentaje ?? config.porcentaje }, generado.creadoEn);
+      const recalculado = movimientoGenerado(pago, patientId, patientName, config, generado.creadoEn, generado.porcentaje);
       if (recalculado) reemplazar({ ...generado, monto: recalculado.monto, montoCalculado: recalculado.monto, baseMonto: recalculado.baseMonto, fecha: recalculado.fecha });
       else quitar(generado.id);
     } else if (generado.estado === "aprobado" && generado.resueltoPor === APROBADO_AUTOMATICO && generado.monto === generado.montoCalculado) {
       // Aprobado solo y sin tocar: si se corrige el pago, el cashback se corrige con él (siempre que el paciente no haya usado ya más de lo que quedaría).
-      const recalculado = movimientoGenerado(pago, patientId, patientName, { ...config, porcentaje: generado.porcentaje ?? config.porcentaje }, generado.creadoEn);
+      const recalculado = movimientoGenerado(pago, patientId, patientName, config, generado.creadoEn, generado.porcentaje);
       const sinEste = resultado.filter((m) => m.id !== generado.id);
       const deficitAntes = saldoCashback(resultado, patientId, config).deficit;
       if (recalculado) {

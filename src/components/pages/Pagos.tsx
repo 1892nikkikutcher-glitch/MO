@@ -24,7 +24,7 @@ import { aplicarSaldoAFavorEnCobro } from "@/lib/saldoAFavorEnCobro";
 import { renglonesPresupuestadosDeLaCita } from "@/lib/sugerenciaDeCobro";
 import { combinarPagosParaRecibo, dividirLineasEnDos, totalDeLineas } from "@/lib/pagoMixto";
 import { redondearDinero } from "@/lib/dinero";
-import { FORMA_PAGO_CASHBACK, baseCashbackDePago, calcularCashback, esFormaPagoCashback, otorgarCashbackAPago, puedeOtorgarCashback } from "@/lib/cashback";
+import { FORMA_PAGO_CASHBACK, baseCashbackDePago, calcularCashback, esFormaPagoCashback, otorgarCashbackAPago, porcentajeCashbackEn, puedeOtorgarCashback } from "@/lib/cashback";
 import { avisoCashbackEnPago } from "@/lib/cashbackTextos";
 import { toISODate } from "@/lib/agendaHelpers";
 import {
@@ -739,7 +739,9 @@ export function AgregarPagoDialog({
   }
 
   if (paso === "recibo" && pagoGuardado) {
-    const acumulaHoy = cashbackConfig.activo ? calcularCashback(baseCashbackDePago(pagoGuardado), cashbackConfig.porcentaje) : 0;
+    const acumulaHoy = cashbackConfig.activo
+      ? calcularCashback(baseCashbackDePago(pagoGuardado), porcentajeCashbackEn(cashbackConfig, fechaPagoAIso(pagoGuardado.fecha) ?? toISODate(new Date())))
+      : 0;
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 print:bg-transparent">
         <div className="w-full max-w-md rounded-2xl border border-edge/10 bg-modal p-6 print:border-none print:bg-transparent print:p-0">
