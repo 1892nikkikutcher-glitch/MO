@@ -336,6 +336,11 @@ export default function Inicio() {
 
   return (
     <div className="space-y-8">
+      {/* Las metas van primero, incluso arriba del selector de periodo: es lo que se revisa al abrir el inicio. */}
+      {puedeVerFinanzas && (
+        <MetasCard metaMensual={metas.metaMensual} avanceMetas={avanceMetas} irAPagina={irAPagina} />
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <PeriodSelector
           periodoId={periodoId}
@@ -347,11 +352,6 @@ export default function Inicio() {
         />
         {puedeVerFinanzas && <CandadoPrivacidad />}
       </div>
-
-      {/* Las metas van primero: es lo que se revisa al abrir el inicio. */}
-      {puedeVerFinanzas && (
-        <MetasCard metaMensual={metas.metaMensual} avanceMetas={avanceMetas} irAPagina={irAPagina} />
-      )}
 
       {/* Alertas y pendientes: listas accionables, no indicadores por
           categoría — se muestran antes de agrupar el resto por Finanzas y
