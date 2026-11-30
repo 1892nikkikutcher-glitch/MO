@@ -5,6 +5,7 @@ import { usePatientData } from "@/context/PatientDataContext";
 import { formatCurrency } from "@/lib/patientData";
 import { presupuestosPorEstadoInicial } from "@/lib/metas";
 import { sumarPresupuestosEnRango, type RangoPeriodo } from "@/lib/dashboardMetrics";
+import { esServicioRealizado, serviciosRealizadosEnDetalle } from "@/lib/presupuestosCreadosDetalle";
 import DashboardMetricCard from "./DashboardMetricCard";
 import LaboratoriosPendientesPanel from "./LaboratoriosPendientesPanel";
 import PresupuestosPendientesPanel from "./PresupuestosPendientesPanel";
@@ -30,12 +31,21 @@ import DashboardDetallePanel, { type DashboardDetalleItem } from "./DashboardDet
 export default function BudgetMetrics({ rango }: { rango: RangoPeriodo }) {
   const { puedeVerFinanzas, estadisticas, laboratoriosPendientes, presupuestosCreadosDetalle, irAExpediente } =
     usePatientData();
-  const presupuestadoPeriodo = sumarPresupuestosEnRango(estadisticas.presupuestosPorFecha, rango.desdeISO, rango.hastaISO);
+  const presupuestadoPeriodoBruto = sumarPresupuestosEnRango(estadisticas.presupuestosPorFecha, rango.desdeISO, rango.hastaISO);
   const [mostrarLaboratorios, setMostrarLaboratorios] = useState(false);
   const [mostrarPresupuestos, setMostrarPresupuestos] = useState(false);
   const [detallePresupuestado, setDetallePresupuestado] = useState<"periodo" | "historico" | null>(null);
 
-  const entradasPresupuestos = Object.values(presupuestosCreadosDetalle.porPresupuesto);
+  const todasLasEntradas = Object.values(presupuestosCreadosDetalle.porPresupuesto);
+  // Un servicio que se cobró (por ejemplo, desde la cita) no es un presupuesto: ni aparece en el detalle ni suma a lo presupuestado.
+  const entradasPresupuestos = todasLasEntradas.filter((e) => !esServicioRealizado(e.id));
+  const serviciosPeriodo = serviciosRealizadosEnDetalle(todasLasEntradas, rango);
+  const serviciosHistorico = serviciosRealizadosEnDetalle(todasLasEntradas);
+  const presupuestadoPeriodo = {
+    cantidad: Math.max(0, presupuestadoPeriodoBruto.cantidad - serviciosPeriodo.cantidad),
+    valor: Math.max(0, presupuestadoPeriodoBruto.valor - serviciosPeriodo.valor),
+  };
+  const totalPresupuestadoHistorico = Math.max(0, estadisticas.totalPresupuestado - serviciosHistorico.valor);
   const entradasPresupuestadoPanel =
     detallePresupuestado === "periodo"
       ? entradasPresupuestos.filter((e) => e.fecha >= rango.desdeISO && e.fecha <= rango.hastaISO)
@@ -85,7 +95,7 @@ export default function BudgetMetrics({ rango }: { rango: RangoPeriodo }) {
             />
             <DashboardMetricCard
               label="Valor Presupuestado (histórico)"
-              value={formatCurrency(estadisticas.totalPresupuestado)}
+              value={formatCurrency(totalPresupuestadoHistorico)}
               color="#ffb020"
               sensible
               onClick={() => setDetallePresupuestado("historico")}
