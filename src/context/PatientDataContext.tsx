@@ -156,6 +156,10 @@ import {
 import type { EventoDevolucionLog } from "@/lib/devolucionesLog";
 import { laboratoriosPendientesInicial, type LaboratoriosPendientesConfig } from "@/lib/laboratoriosPendientes";
 import {
+  cobradosQueCambian,
+  conCobradosAplicados,
+  esServicioRealizado,
+  presupuestoCobrado,
   presupuestosCreadosDetalleInicial,
   type PresupuestosCreadosDetalleConfig,
 } from "@/lib/presupuestosCreadosDetalle";
@@ -1965,9 +1969,18 @@ export function PatientDataProvider({
     });
     const eliminados = [...prevIds].filter((id) => !nextIds.has(id));
     if (cambiaron.length === 0 && eliminados.length === 0) return;
+    // Si ya se cobró por completo deja de contar como "presupuestado". Con los pagos del paciente sin cargar no se sabe: se
+    // conserva la marca que ya tenía.
+    const pagosDelPaciente = pagosPorPaciente[patientId];
+    const devolucionesDelPaciente = devolucionesPorPaciente[patientId] ?? [];
     setPresupuestosCreadosDetalle((prev) => {
       const porPresupuesto = { ...prev.porPresupuesto };
       cambiaron.forEach((p) => {
+        const cobrado = esServicioRealizado(p.id)
+          ? undefined
+          : pagosDelPaciente
+            ? presupuestoCobrado(p, pagosDelPaciente, devolucionesDelPaciente)
+            : prev.porPresupuesto[p.id]?.cobrado;
         porPresupuesto[p.id] = {
           id: p.id,
           patientId,
@@ -1975,6 +1988,7 @@ export function PatientDataProvider({
           folio: p.folio,
           total: p.total,
           fecha: fechaPagoAIso(p.fecha) ?? p.fecha,
+          ...(cobrado === undefined ? {} : { cobrado }),
         };
       });
       eliminados.forEach((id) => delete porPresupuesto[id]);
@@ -2176,6 +2190,18 @@ export function PatientDataProvider({
       setEstadisticas((prevEst) => ({ ...prevEst, pagosCount: prevEst.pagosCount + deltaCount }));
     }
     registrarSaldoPendiente(patientId, presupuestosRecientes.current[patientId] ?? [], next, devolucionesPorPaciente[patientId] ?? []);
+    // Un pago nuevo (o borrado) puede dejar un presupuesto cobrado por completo, o volver a abrirlo: se actualiza su marca en
+    // el detalle de Presupuestado. Solo se escribe si algo cambia.
+    const presupuestosDelPaciente = presupuestosRecientes.current[patientId];
+    if (presupuestosDelPaciente) {
+      const cambios = cobradosQueCambian(
+        presupuestosCreadosDetalle.porPresupuesto,
+        presupuestosDelPaciente,
+        next,
+        devolucionesPorPaciente[patientId] ?? []
+      );
+      if (Object.keys(cambios).length > 0) setPresupuestosCreadosDetalle((prev) => conCobradosAplicados(prev, cambios));
+    }
     if (!opciones?.sinCashback) {
       const nombrePaciente = patients.find((p) => p.id === patientId)?.name ?? "";
       const ahoraIso = new Date().toISOString();
@@ -2559,6 +2585,47 @@ export function PatientDataProvider({
     return () => clearTimeout(espera);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clinicUid, rol, finanzasCargadas, patients.length, finanzas, pagosRealizados]);
+
+  // Presupuestos ya creados antes de que el detalle supiera si estaban cobrados: se revisan UNA vez contra los pagos reales de
+  // sus pacientes (solo los que aparecen en el detalle, no toda la clínica) y se les pone la marca, que de ahí en adelante se
+  // mantiene al día con cada pago. Solo escribe la marca; no toca presupuestos ni pagos.
+  const marcandoCobrados = useRef(false);
+  useEffect(() => {
+    if (!clinicUid || rol !== "admin" || marcandoCobrados.current) return;
+    const sinMarca = Object.values(presupuestosCreadosDetalle.porPresupuesto).filter((e) => !esServicioRealizado(e.id) && e.cobrado === undefined);
+    if (sinMarca.length === 0) return;
+    const espera = setTimeout(() => {
+      marcandoCobrados.current = true; // un solo intento por sesión: si falla algo se reintenta en la siguiente
+      (async () => {
+        try {
+          const pacientes = [...new Set(sinMarca.map((e) => e.patientId))];
+          const cambios: Record<string, boolean> = {};
+          const concurrencia = 8;
+          for (let i = 0; i < pacientes.length; i += concurrencia) {
+            await Promise.all(
+              pacientes.slice(i, i + concurrencia).map(async (pid) => {
+                const [presupuestos, pagos, devoluciones] = await Promise.all([
+                  leerSubcoleccion<SavedBudget>(pid, "presupuestos"),
+                  leerSubcoleccion<Pago>(pid, "pagos"),
+                  leerSubcoleccion<DevolucionPago>(pid, "devoluciones"),
+                ]);
+                for (const e of sinMarca.filter((x) => x.patientId === pid)) {
+                  const p = presupuestos.find((x) => x.id === e.id);
+                  // Un presupuesto que ya no existe no se puede revisar: se deja sin marca.
+                  if (p) cambios[e.id] = presupuestoCobrado(p, pagos, devoluciones);
+                }
+              })
+            );
+          }
+          if (Object.keys(cambios).length > 0) setPresupuestosCreadosDetalle((prev) => conCobradosAplicados(prev, cambios));
+        } catch (err) {
+          console.error("No se pudo revisar qué presupuestos ya están cobrados", err);
+        }
+      })();
+    }, 15000);
+    return () => clearTimeout(espera);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clinicUid, rol, presupuestosCreadosDetalle]);
 
   const quitarPresupuestosDeCitasNoAtendidas = async (items: PresupuestoDeCitaNoAtendida[]) => {
     const citasPorId = new Map<string, CitaMinima>(citas.map((c) => [c.id, c]));

@@ -5,7 +5,7 @@ import { usePatientData } from "@/context/PatientDataContext";
 import { formatCurrency } from "@/lib/patientData";
 import { presupuestosPorEstadoInicial } from "@/lib/metas";
 import { sumarPresupuestosEnRango, type RangoPeriodo } from "@/lib/dashboardMetrics";
-import { esServicioRealizado, serviciosRealizadosEnDetalle } from "@/lib/presupuestosCreadosDetalle";
+import { cuentaComoPresupuestado, quitadoDelPresupuestado } from "@/lib/presupuestosCreadosDetalle";
 import DashboardMetricCard from "./DashboardMetricCard";
 import LaboratoriosPendientesPanel from "./LaboratoriosPendientesPanel";
 import PresupuestosPendientesPanel from "./PresupuestosPendientesPanel";
@@ -37,15 +37,16 @@ export default function BudgetMetrics({ rango }: { rango: RangoPeriodo }) {
   const [detallePresupuestado, setDetallePresupuestado] = useState<"periodo" | "historico" | null>(null);
 
   const todasLasEntradas = Object.values(presupuestosCreadosDetalle.porPresupuesto);
-  // Un servicio que se cobró (por ejemplo, desde la cita) no es un presupuesto: ni aparece en el detalle ni suma a lo presupuestado.
-  const entradasPresupuestos = todasLasEntradas.filter((e) => !esServicioRealizado(e.id));
-  const serviciosPeriodo = serviciosRealizadosEnDetalle(todasLasEntradas, rango);
-  const serviciosHistorico = serviciosRealizadosEnDetalle(todasLasEntradas);
+  // Lo ya cobrado sale de "presupuestado": un servicio cobrado (por ejemplo, desde la cita) no es un presupuesto, y un
+  // presupuesto pagado por completo ya no está por cobrar. Ni aparecen en el detalle ni suman a las tarjetas.
+  const entradasPresupuestos = todasLasEntradas.filter(cuentaComoPresupuestado);
+  const cobradoPeriodo = quitadoDelPresupuestado(todasLasEntradas, rango);
+  const cobradoHistorico = quitadoDelPresupuestado(todasLasEntradas);
   const presupuestadoPeriodo = {
-    cantidad: Math.max(0, presupuestadoPeriodoBruto.cantidad - serviciosPeriodo.cantidad),
-    valor: Math.max(0, presupuestadoPeriodoBruto.valor - serviciosPeriodo.valor),
+    cantidad: Math.max(0, presupuestadoPeriodoBruto.cantidad - cobradoPeriodo.cantidad),
+    valor: Math.max(0, presupuestadoPeriodoBruto.valor - cobradoPeriodo.valor),
   };
-  const totalPresupuestadoHistorico = Math.max(0, estadisticas.totalPresupuestado - serviciosHistorico.valor);
+  const totalPresupuestadoHistorico = Math.max(0, estadisticas.totalPresupuestado - cobradoHistorico.valor);
   const entradasPresupuestadoPanel =
     detallePresupuestado === "periodo"
       ? entradasPresupuestos.filter((e) => e.fecha >= rango.desdeISO && e.fecha <= rango.hastaISO)
@@ -91,7 +92,7 @@ export default function BudgetMetrics({ rango }: { rango: RangoPeriodo }) {
               color="#ffb020"
               sensible
               onClick={() => setDetallePresupuestado("periodo")}
-              tooltip={`${presupuestadoPeriodo.cantidad} presupuesto(s) creado(s) en este periodo. Ver detalle.`}
+              tooltip={`${presupuestadoPeriodo.cantidad} presupuesto(s) creado(s) en este periodo que aún no se cobran por completo. Lo ya cobrado no cuenta. Ver detalle.`}
             />
             <DashboardMetricCard
               label="Valor Presupuestado (histórico)"
@@ -99,7 +100,7 @@ export default function BudgetMetrics({ rango }: { rango: RangoPeriodo }) {
               color="#ffb020"
               sensible
               onClick={() => setDetallePresupuestado("historico")}
-              tooltip="Suma histórica de TODOS los presupuestos creados desde siempre — no del periodo seleccionado arriba. Ver detalle."
+              tooltip="Suma histórica de los presupuestos creados desde siempre que aún no se cobran por completo — no del periodo seleccionado arriba. Ver detalle."
             />
             <DashboardMetricCard
               label="Presupuestos Aceptados"
