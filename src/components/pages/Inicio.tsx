@@ -348,6 +348,11 @@ export default function Inicio() {
         {puedeVerFinanzas && <CandadoPrivacidad />}
       </div>
 
+      {/* Las metas van primero: es lo que se revisa al abrir el inicio. */}
+      {puedeVerFinanzas && (
+        <MetasCard metaMensual={metas.metaMensual} avanceMetas={avanceMetas} irAPagina={irAPagina} />
+      )}
+
       {/* Alertas y pendientes: listas accionables, no indicadores por
           categoría — se muestran antes de agrupar el resto por Finanzas y
           Pacientes. */}
@@ -359,9 +364,6 @@ export default function Inicio() {
         <FinancialSummary rango={rango} />
         <BudgetMetrics rango={rango} />
         <FondosFinancieros />
-        {puedeVerFinanzas && (
-          <MetasCard metaMensual={metas.metaMensual} avanceMetas={avanceMetas} irAPagina={irAPagina} />
-        )}
       </SeccionDashboard>
 
       <SeccionDashboard titulo="Pacientes">
