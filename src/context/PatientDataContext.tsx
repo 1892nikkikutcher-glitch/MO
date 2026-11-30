@@ -12,6 +12,7 @@ import {
 import { sedesInicial, type Sede, type SedesConfig } from "@/lib/sedesBloques";
 import { balanceInicial, type BalanceConsultorio } from "@/lib/balanceConsultorio";
 import { toISODate } from "@/lib/agendaHelpers";
+import { marcarCitaAtendidaPorActividad } from "@/lib/citaAtendidaPorActividad";
 import { detectarDispositivo, dispositivosConfigInicial, type DispositivosConfig, type NombresDeDispositivos } from "@/lib/dispositivo";
 import {
   cashbackConfigInicial,
@@ -739,6 +740,9 @@ type PatientDataContextValue = {
    * usan el diff de array completo de setNotasEvolucionPaciente (ver su
    * comentario). Cada una es un setDoc/updateDoc puntual por id. */
   crearBorradorNota: (patientId: string, nota: NotaEvolucionV2) => Promise<void>;
+  /** Pasa a "Atendida" la cita del paciente (la señalada o la de hoy) si sigue vigente. Lo usan solos los pagos nuevos y
+   * las notas nuevas; las notas v1 lo llaman desde su pantalla. */
+  acreditarAtencionEnCita: (patientId: string, datos?: { fechaISO?: string; citaId?: string | null }) => void;
   guardarBorradorNota: (patientId: string, nota: NotaEvolucionV2) => Promise<void>;
   crearNotaAdministrativa: (patientId: string, nota: NotaEvolucionAdministrativa) => Promise<void>;
   marcarListaParaRevision: (patientId: string, notaId: string) => Promise<void>;
@@ -2142,6 +2146,13 @@ export function PatientDataProvider({
     }
   };
 
+  /** Un pago o una nota de evolución son constancia de que el paciente fue atendido: su cita (la que la nota señala o, si
+   * no, la de ese día) pasa sola a "Atendida". No toca citas canceladas, reagendadas, de inasistencia ni futuras. */
+  const acreditarAtencionEnCita = (patientId: string, datos?: { fechaISO?: string; citaId?: string | null }) => {
+    const hoyISO = toISODate(new Date());
+    setCitas((prev) => marcarCitaAtendidaPorActividad(prev, { patientId, fechaISO: datos?.fechaISO ?? hoyISO, citaId: datos?.citaId }, hoyISO));
+  };
+
   /** OJO: prevArr/next y los efectos secundarios (Firestore + delta de
    * finanzas) se calculan aquí afuera, no dentro del updater de
    * setPagosPorPacienteState — en React 18 Strict Mode (solo en desarrollo)
@@ -2156,6 +2167,10 @@ export function PatientDataProvider({
     const next = resolveUpdater(updater, prevArr);
     syncFirestoreList(`users/${clinicUid}/pacientes/${patientId}/pagos`, prevArr, next);
     registrarDeltaFinanzas(prevArr, next);
+    // Un pago nuevo de hoy acredita la atención: la cita de hoy del paciente pasa sola a "Atendida".
+    const idsPrevios = new Set(prevArr.map((p) => p.id));
+    const hoyIso = toISODate(new Date());
+    if (next.some((p) => !idsPrevios.has(p.id) && fechaPagoAIso(p.fecha) === hoyIso)) acreditarAtencionEnCita(patientId);
     const deltaCount = next.length - prevArr.length;
     if (deltaCount !== 0) {
       setEstadisticas((prevEst) => ({ ...prevEst, pagosCount: prevEst.pagosCount + deltaCount }));
@@ -2953,7 +2968,12 @@ export function PatientDataProvider({
   // Crear y guardar son, a nivel de Firestore, la misma operación (setDoc
   // del documento completo) — se distinguen por nombre para que quien llama
   // exprese la intención (primer guardado vs. autoguardado subsecuente).
-  const crearBorradorNota = guardarBorradorNota;
+  const crearBorradorNota = async (patientId: string, nota: NotaEvolucionV2) => {
+    await guardarBorradorNota(patientId, nota);
+    // Abrir la nota de una atención la acredita: su cita pasa sola a "Atendida". Solo al crearla (los autoguardados y la
+    // fusión de expedientes no pasan por aquí).
+    acreditarAtencionEnCita(patientId, { citaId: nota.encabezado.citaId });
+  };
 
   /** Nota administrativa (cita Cancelada/Reagendada/No Asistió) — mismo
    * documento hermano de siempre en `notasEvolucion`, sin ciclo de
@@ -3455,6 +3475,7 @@ export function PatientDataProvider({
         cargarNotasPaciente,
         setNotasEvolucionPaciente,
         crearBorradorNota,
+        acreditarAtencionEnCita,
         guardarBorradorNota,
         crearNotaAdministrativa,
         marcarListaParaRevision,

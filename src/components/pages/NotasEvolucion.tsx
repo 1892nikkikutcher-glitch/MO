@@ -145,6 +145,7 @@ export default function NotasEvolucion({ patientId }: { patientId: string }) {
     recursos,
     notasEvolucionPorPaciente,
     setNotasEvolucionPaciente,
+    acreditarAtencionEnCita,
     setCambiosSinGuardar,
     vocabularioNotas,
     registrarPalabrasDeNota,
@@ -190,6 +191,7 @@ export default function NotasEvolucion({ patientId }: { patientId: string }) {
       pronostico: form.pronostico.trim(),
     };
     setNotasEvolucionPaciente(patientId, (prev) => [nota, ...prev]);
+    acreditarAtencionEnCita(patientId);
     registrarPalabrasDeNota(
       [nota.presentacion, nota.subjetivo, nota.objetivo, nota.analisis, nota.pronostico].join(" ")
     );
