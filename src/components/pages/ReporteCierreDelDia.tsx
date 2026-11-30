@@ -8,7 +8,7 @@ import { sumarDias } from "@/lib/evaluacionSemanal";
 import { generarCierreDelDiaPdf } from "@/lib/generarCierreDelDiaPdf";
 import { lineaCashbackRecordatorio } from "@/lib/cashbackTextos";
 import { descargarBlob } from "@/lib/pdfDocumento";
-import { formatFechaLarga, formatHora12, plantillaConUbicacion, renderPlantilla, ubicacionParaMensaje } from "@/lib/formatosWhatsapp";
+import { formatFechaLarga, formatHora12, plantillaConCosto, plantillaConUbicacion, renderPlantilla, ubicacionParaMensaje } from "@/lib/formatosWhatsapp";
 
 function hoyISO(): string {
   const d = new Date();
@@ -93,7 +93,7 @@ export default function ReporteCierreDelDia() {
     const original = citas.find((x) => x.id === c.id);
     const sede = sedes.find((s) => s.id === c.sedeId);
     const ubicacion = ubicacionParaMensaje({ sede: sede?.nombre, direccion: sede?.direccion, medico: c.medicoNombre });
-    const mensaje = renderPlantilla(plantillaConUbicacion(formatosWhatsapp.confirmacionCita, ubicacion), {
+    const mensaje = renderPlantilla(plantillaConCosto(plantillaConUbicacion(formatosWhatsapp.confirmacionCita, ubicacion), !!original?.costo?.trim()), {
       ubicacion,
       sede: sede?.nombre ?? "",
       medico: c.medicoNombre,

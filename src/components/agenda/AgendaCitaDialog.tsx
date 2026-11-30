@@ -26,7 +26,7 @@ import {
   type UnidadSeguimiento,
 } from "@/lib/patientData";
 import { lineaCashbackRecordatorio, monederoEnCita } from "@/lib/cashbackTextos";
-import { renderPlantilla, formatFechaLarga, formatHora12, plantillaConUbicacion, ubicacionParaMensaje } from "@/lib/formatosWhatsapp";
+import { renderPlantilla, formatFechaLarga, formatHora12, plantillaConCosto, plantillaConUbicacion, ubicacionParaMensaje } from "@/lib/formatosWhatsapp";
 import {
   PRESETS_INTERVALO,
   calcularFechaSeguimiento,
@@ -431,7 +431,7 @@ export default function AgendaCitaDialog({
     if (!telefonoLimpio || !nombrePacienteActual || !fecha || !horaInicio) return;
     const sedeObj = sedes.find((s) => s.id === sedeDeEstaCita);
     const ubicacion = ubicacionParaMensaje({ sede: sedeObj?.nombre, direccion: sedeObj?.direccion, medico: medicoElegido?.nombre });
-    const texto = renderPlantilla(plantillaConUbicacion(formatosWhatsapp.confirmacionCita, ubicacion), {
+    const texto = renderPlantilla(plantillaConCosto(plantillaConUbicacion(formatosWhatsapp.confirmacionCita, ubicacion), !!costo.trim()), {
       ubicacion,
       sede: sedeObj?.nombre ?? "",
       medico: medicoElegido?.nombre ?? "",

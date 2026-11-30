@@ -72,6 +72,23 @@ export function plantillaConUbicacion(plantilla: string, ubicacion: string): str
   return `${plantilla.slice(0, corte)}\n\n{{ubicacion}}${plantilla.slice(corte)}`;
 }
 
+/** Plantilla de la confirmación lista para rellenar: si la que tiene guardada la clínica no usa {{costo}} (se personalizó
+ * sin esa línea) y la cita sí tiene un costo capturado, se agrega "Costo estimado" tras el primer párrafo para que el
+ * paciente lo vea. Sin costo capturado se deja como está. */
+export function plantillaConCosto(plantilla: string, hayCosto: boolean): string {
+  if (!hayCosto || plantilla.includes("{{costo}}")) return plantilla;
+  const linea = "Costo estimado: *{{costo}}*";
+  const corte = plantilla.indexOf("\n\n");
+  if (corte === -1) return `${plantilla}\n\n${linea}`;
+  return `${plantilla.slice(0, corte)}\n\n${linea}${plantilla.slice(corte)}`;
+}
+
+/** El costo capturado en la cita es texto libre; cuenta solo si trae algún número ("$1,200", "1200 aprox."). */
+export function costoCapturado(costo: string | undefined): string {
+  const texto = (costo ?? "").trim();
+  return /\d/.test(texto) ? texto : "";
+}
+
 /** Plantilla del recibo lista para rellenar: si la que tiene guardada la clínica no usa {{saldoCashback}} (las anteriores
  * a esta variable no la tienen), el saldo se pone justo después de la próxima cita, o al final si tampoco la usa. */
 export function plantillaConSaldoCashback(plantilla: string): string {
@@ -144,7 +161,12 @@ export function buildProximaCitaTexto(citas: CitaAgenda[], patientId: string, fe
   const proxima = siguienteCita(citas, patientId);
 
   if (proxima) {
-    return `\n\nSu próxima cita es el ${formatFechaLarga(proxima.fecha)} a las ${formatHora12(proxima.horaInicio)}.`;
+    const costo = costoCapturado(proxima.costo);
+    // "1200" suelto se lee mejor como "$1200"; si ya trae signo o texto, se respeta tal cual.
+    const costoLegible = costo && /^[\d.,]+$/.test(costo) ? `$${costo}` : costo;
+    return `\n\nSu próxima cita es el ${formatFechaLarga(proxima.fecha)} a las ${formatHora12(proxima.horaInicio)}.${
+      costoLegible ? ` Costo estimado: ${costoLegible}.` : ""
+    }`;
   }
 
   // Los pagos guardan la fecha como DD/MM/AAAA (también llega en ISO); si no se entiende, se cuenta desde hoy.

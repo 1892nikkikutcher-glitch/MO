@@ -1,7 +1,7 @@
 "use client";
 
 import { usePatientData } from "@/context/PatientDataContext";
-import { renderPlantilla, formatFechaLarga, formatHora12 } from "@/lib/formatosWhatsapp";
+import { renderPlantilla, formatFechaLarga, formatHora12, plantillaConCosto } from "@/lib/formatosWhatsapp";
 import { formatFechaCita } from "@/lib/patientData";
 import { lineaCashbackRecordatorio } from "@/lib/cashbackTextos";
 
@@ -44,7 +44,7 @@ export default function Recordatorios() {
     const patient = patients.find((p) => p.id === cita.patientId);
     const telefono = patient?.phone?.replace(/\D/g, "");
     if (!telefono) return;
-    const texto = renderPlantilla(formatosWhatsapp.confirmacionCita, {
+    const texto = renderPlantilla(plantillaConCosto(formatosWhatsapp.confirmacionCita, !!cita.costo?.trim()), {
       clinica: clinicInfo?.nombre || "tu clínica",
       paciente: cita.paciente,
       fecha: formatFechaLarga(cita.fecha),
