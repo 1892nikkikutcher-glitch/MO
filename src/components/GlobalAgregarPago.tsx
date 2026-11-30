@@ -236,6 +236,7 @@ export default function GlobalAgregarPago({
       patientId={patientId}
       patientName={patient.name}
       saldoPendienteTotal={resumen.porCobrar}
+      saldoPresupuesto={resumen.aceptadoPendienteDeCobro > 0 ? resumen.saldoPresupuesto : undefined}
       saldoAFavor={resumen.aFavor}
       tratamientosPendientes={tratamientosPendientes}
       servicioSugerido={servicioSugerido}

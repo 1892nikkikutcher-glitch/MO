@@ -57,6 +57,31 @@ describe("resumenCuentaRecibo", () => {
     expect(resumenCuentaRecibo({ ...base, pagos: [pagoCon("p1", 700)], pago: pagoCon("p1", 700) })).toMatchObject({ aFavor: 0 });
   });
 
+  it("con tratamientos aceptados aún por realizar, trae el saldo de todo el presupuesto ($30,000 − $4,000 = $26,000)", () => {
+    const p30 = {
+      id: "b30",
+      total: 30000,
+      estado: "aceptado",
+      origen: "propuesta",
+      aceptacion: { fecha: "2026-11-01", itemIds: ["a", "b", "c"], modalidad: "al_realizar" },
+      items: [
+        { id: "a", procedure: "A", price: 2000, teeth: [], note: "", avance: "terminado" },
+        { id: "b", procedure: "B", price: 2000, teeth: [], note: "", avance: "terminado" },
+        { id: "c", procedure: "C", price: 26000, teeth: [], note: "" },
+      ],
+    } as unknown as SavedBudget;
+    const pago: Pago = {
+      id: "p1", fecha: "27/11/2026", medico: "", formaPago: "Efectivo", total: 4000, facturar: false, firma: null,
+      lineas: [{ id: "l1", tratamientoId: "a", folio: null, label: "A", monto: 2000 }, { id: "l2", tratamientoId: "b", folio: null, label: "B", monto: 2000 }],
+    };
+    const r = resumenCuentaRecibo({ ...base, presupuestos: [p30], pagos: [pago], pago })!;
+    expect(r).toMatchObject({ saldo: 0, saldoPresupuesto: 26000 });
+  });
+
+  it("sin nada aceptado por realizar no agrega el saldo del presupuesto", () => {
+    expect(resumenCuentaRecibo({ ...base, pagos: [pagoCon("p1", 700)], pago: pagoCon("p1", 700) })).not.toHaveProperty("saldoPresupuesto");
+  });
+
   it("sin presupuestos no hay estado de cuenta", () => {
     expect(resumenCuentaRecibo({ ...base, presupuestos: [], pagos: [], pago: pagoCon("p1", 1) })).toBeNull();
   });

@@ -347,7 +347,32 @@ describe("ejemplo completo para el personal", () => {
       pagadoACargos: 500,
       porCobrar: 300,
       aFavor: 0,
+      saldoPresupuesto: 1300,
     });
+  });
+});
+
+describe("saldo del presupuesto completo", () => {
+  const presupuesto30mil = () => aceptar([propuesta("p1", [item("a", 2000), item("b", 2000), item("c", 26000)])], "p1");
+
+  it("$30,000 aceptados, se realizan y pagan dos tratamientos de $2,000: el nuevo saldo es $26,000", () => {
+    let ps = presupuesto30mil();
+    expect(resumen(ps).saldoPresupuesto).toBe(30000);
+    ps = marcarAvance(ps, ["a", "b"], "terminado", "2026-11-03");
+    const r = resumen(ps, [pago("pg1", [{ tratamientoId: "a", monto: 2000 }, { tratamientoId: "b", monto: 2000 }])]);
+    expect(r.porCobrar).toBe(0);
+    expect(r.saldoPresupuesto).toBe(26000);
+  });
+
+  it("un tratamiento realizado y sin pagar cuenta en el saldo del presupuesto", () => {
+    const ps = marcarAvance(presupuesto30mil(), ["a"], "terminado", "2026-11-03");
+    expect(resumen(ps, [pago("pg1", [{ tratamientoId: "a", monto: 500 }])]).saldoPresupuesto).toBe(29500);
+  });
+
+  it("lo que no se ha aceptado no cuenta: sigue como propuesto", () => {
+    const r = resumen([propuesta("p1", [item("a", 2000), item("b", 1000)])]);
+    expect(r.saldoPresupuesto).toBe(0);
+    expect(r.propuesto).toBe(3000);
   });
 });
 

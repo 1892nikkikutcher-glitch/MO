@@ -21,6 +21,7 @@ import { medicoPredeterminadoParaPago } from "@/lib/medicoDelPago";
 import { formaPagoHabitual } from "@/lib/formaPagoHabitual";
 import { cashbackAplicable, repartirLineasConCashback } from "@/lib/cashbackEnCobro";
 import { aplicarSaldoAFavorEnCobro } from "@/lib/saldoAFavorEnCobro";
+import { combinarPagosParaRecibo, dividirLineasEnDos, totalDeLineas } from "@/lib/pagoMixto";
 import { redondearDinero } from "@/lib/dinero";
 import { FORMA_PAGO_CASHBACK, baseCashbackDePago, calcularCashback, esFormaPagoCashback, otorgarCashbackAPago, puedeOtorgarCashback } from "@/lib/cashback";
 import { avisoCashbackEnPago } from "@/lib/cashbackTextos";
@@ -354,6 +355,7 @@ export function AgregarPagoDialog({
   patientId,
   patientName,
   saldoPendienteTotal,
+  saldoPresupuesto,
   saldoAFavor = 0,
   tratamientosPendientes,
   servicioSugerido,
@@ -366,6 +368,8 @@ export function AgregarPagoDialog({
   patientName: string;
   /** Saldo por cobrar: cargos menos pagos aplicados. */
   saldoPendienteTotal: number;
+  /** Lo que falta de todo el presupuesto aceptado, incluido lo aún por realizar. Solo viene si hay algo aceptado por realizar. */
+  saldoPresupuesto?: number;
   /** Dinero recibido disponible para aplicar (anticipos y pagos sin asignar). */
   saldoAFavor?: number;
   /** Lo que se puede cobrar: cargos ya generados y, aparte, lo aceptado aún sin realizar (anticipo). */
@@ -399,6 +403,8 @@ export function AgregarPagoDialog({
 
   const [paso, setPaso] = useState<"form" | "firma" | "recibo" | "cubierto">("form");
   const [pagoGuardado, setPagoGuardado] = useState<Pago | null>(null);
+  /** Los pagos de verdad que están detrás del recibo (uno por forma de pago): la firma se les pone a todos. */
+  const [pagosGuardados, setPagosGuardados] = useState<Pago[]>([]);
   const [cashbackUsado, setCashbackUsado] = useState(0);
   // El saldo a favor del paciente (anticipos, pagos de más) se descuenta solo del cobro de hoy; quien cobra puede quitarlo.
   const [usarSaldoAFavor, setUsarSaldoAFavor] = useState(true);
@@ -422,6 +428,12 @@ export function AgregarPagoDialog({
   const formaHabitual = formaPagoHabitual(pagosPorPaciente[patientId] ?? [], formasDePago);
   const [formaPago, setFormaPago] = useState(formaHabitual ?? "");
   const [clavePago, setClavePago] = useState("");
+  // Pago dividido: lo que el paciente paga con dinero puede ir en dos formas (por ejemplo $2,000 con tarjeta y $500 en
+  // efectivo). La segunda forma lleva el monto capturado; la primera, el resto.
+  const [dividirPago, setDividirPago] = useState(false);
+  const [formaPago2, setFormaPago2] = useState("");
+  const [monto2Texto, setMonto2Texto] = useState("");
+  const [clavePago2, setClavePago2] = useState("");
   // Autocompletado de "Tratamientos": se escribe y se ofrecen los de la lista; lo que no esté se agrega como servicio.
   const [consulta, setConsulta] = useState("");
   const [listaAbierta, setListaAbierta] = useState(false);
@@ -547,8 +559,12 @@ export function AgregarPagoDialog({
   }, [sinCashback]);
   // Un servicio o anticipo agregado sin monto no se puede guardar: se le captura primero. La forma de pago solo
   // hace falta si queda algo por pagar con dinero.
+  const hayDivision = dividirPago && aPagarEnDinero > 0;
+  const monto2 = hayDivision ? redondearDinero(Number(monto2Texto) || 0) : 0;
+  const monto1 = redondearDinero(aPagarEnDinero - monto2);
+  const divisionValida = !hayDivision || (formaPago2 !== "" && formaPago2 !== formaPago && monto2 > 0 && monto2 < aPagarEnDinero);
   const puedeGuardar =
-    totalAPagar > 0 && medico !== "" && (aPagarEnDinero <= 0 || formaPago !== "") && extras.every((e) => e.monto > 0);
+    totalAPagar > 0 && medico !== "" && (aPagarEnDinero <= 0 || formaPago !== "") && divisionValida && extras.every((e) => e.monto > 0);
 
   const handleGuardar = () => {
     if (!puedeGuardar || guardandoRef.current) return;
@@ -604,7 +620,7 @@ export function AgregarPagoDialog({
     }
 
     const todasLasLineas = [...lineasTratamientos, ...lineasExtras];
-    const pagoDe = (id: string, forma: string, lineas: LineaPago[], total: number, esDinero: boolean, favor = 0): Pago => ({
+    const pagoDe = (id: string, forma: string, lineas: LineaPago[], total: number, esDinero: boolean, favor = 0, clave = clavePago): Pago => ({
       id,
       fecha,
       medico,
@@ -614,7 +630,7 @@ export function AgregarPagoDialog({
       facturar: esDinero ? facturar : false,
       firma: null,
       ...(esDinero && sinCashback ? { sinCashback: true } : {}),
-      ...(esDinero && clavePago.trim() ? { clavePago: clavePago.trim() } : {}),
+      ...(esDinero && clave.trim() ? { clavePago: clave.trim() } : {}),
       ...(esDinero && favor > 0 ? { saldoAFavorAplicado: favor } : {}),
     });
 
@@ -636,16 +652,28 @@ export function AgregarPagoDialog({
     const favorUsado = favor?.aplicado ?? 0;
     const totalDelDinero = redondearDinero(lineasDelDinero.reduce((s, l) => s + l.monto, 0));
 
-    const nuevos: Pago[] = [];
-    if (reparto) {
-      // Parte del cobro la cubre el Cashback: queda como un pago con esa forma y, aparte, el resto con la forma elegida.
-      nuevos.push(pagoDe(pagoId, FORMA_PAGO_CASHBACK, reparto.cashback, cashbackAplicado, false));
-      if (lineasDelDinero.length > 0) {
-        nuevos.push(pagoDe(`${ahora.getTime() + 1}`, formaPago, lineasDelDinero, totalDelDinero, true, favorUsado));
+    // Lo que se paga con dinero: una sola forma de pago o, si se dividió, un pago por forma (cada uno con su monto, así el
+    // corte de caja separa el efectivo de lo electrónico). La segunda forma se lleva el monto capturado; la primera, el resto.
+    const dinero: Pago[] = [];
+    const idDinero1 = reparto ? `${ahora.getTime() + 1}` : pagoId;
+    if (lineasDelDinero.length > 0) {
+      const division =
+        hayDivision && formaPago2 !== "" && formaPago2 !== formaPago && monto2 > 0 && monto2 < totalDelDinero
+          ? dividirLineasEnDos(lineasDelDinero, monto2)
+          : null;
+      if (division) {
+        const idDinero2 = `${ahora.getTime() + (reparto ? 2 : 1)}`;
+        dinero.push(pagoDe(idDinero1, formaPago, division.primera, totalDeLineas(division.primera), true, favorUsado));
+        dinero.push(pagoDe(idDinero2, formaPago2, division.segunda, totalDeLineas(division.segunda), true, 0, clavePago2));
+      } else {
+        dinero.push(pagoDe(idDinero1, formaPago, lineasDelDinero, totalDelDinero, true, favorUsado));
       }
-    } else if (lineasDelDinero.length > 0) {
-      nuevos.push(pagoDe(pagoId, formaPago, lineasDelDinero, totalDelDinero, true, favorUsado));
     }
+
+    const nuevos: Pago[] = [];
+    // Parte del cobro la cubre el Cashback: queda como un pago con esa forma y, aparte, el resto con la forma elegida.
+    if (reparto) nuevos.push(pagoDe(pagoId, FORMA_PAGO_CASHBACK, reparto.cashback, cashbackAplicado, false));
+    nuevos.push(...dinero);
 
     onSaveVarios(nuevos, favor?.pagosModificados ?? []);
     setCashbackUsado(cashbackAplicado);
@@ -655,8 +683,10 @@ export function AgregarPagoDialog({
       setPaso("cubierto");
       return;
     }
-    // El recibo es el del pago con dinero; si todo lo cubrió el Cashback, el del pago con Cashback.
-    setPagoGuardado(nuevos[nuevos.length - 1]);
+    // El recibo es el del dinero (uno solo aunque haya dos formas de pago); si todo lo cubrió el Cashback, el del pago con Cashback.
+    const delRecibo = dinero.length > 0 ? dinero : nuevos;
+    setPagosGuardados(delRecibo);
+    setPagoGuardado(combinarPagosParaRecibo(delRecibo));
     setPaso("recibo");
   };
 
@@ -671,7 +701,10 @@ export function AgregarPagoDialog({
             onSave={(dataUrl) => {
               const actualizado = { ...pagoGuardado, firma: dataUrl };
               setPagoGuardado(actualizado);
-              onSave(actualizado);
+              // Con dos formas de pago hay dos pagos detrás del recibo: la firma queda en cada uno.
+              const conFirma = pagosGuardados.map((p) => ({ ...p, firma: dataUrl }));
+              setPagosGuardados(conFirma);
+              (conFirma.length > 0 ? conFirma : [actualizado]).forEach((p) => onSave(p));
               setPaso("recibo");
             }}
           />
@@ -739,6 +772,11 @@ export function AgregarPagoDialog({
   if (totalAPagar > 0 || extras.length > 0) {
     if (medico === "") faltantes.push("el médico tratante");
     if (formaPago === "" && aPagarEnDinero > 0) faltantes.push("la forma de pago");
+    if (hayDivision) {
+      if (formaPago2 === "") faltantes.push("la segunda forma de pago");
+      else if (formaPago2 === formaPago) faltantes.push("que las dos formas de pago sean distintas");
+      if (!(monto2 > 0 && monto2 < aPagarEnDinero)) faltantes.push(`el monto de la segunda forma (mayor a $0 y menor a ${formatCurrency(aPagarEnDinero)})`);
+    }
     if (extras.some((e) => e.monto <= 0)) faltantes.push("el monto del servicio o anticipo");
   }
   const inputMontoClass =
@@ -768,6 +806,11 @@ export function AgregarPagoDialog({
               <span className="text-[11px] uppercase tracking-wide text-ink/50">Saldo por cobrar</span>
               <span className="text-lg font-bold text-accent">{formatCurrency(saldoPendienteTotal)}</span>
             </div>
+            {saldoPresupuesto !== undefined && (
+              <span className="text-xs text-ink/60" title="Todo el presupuesto aceptado que falta por pagar, incluido lo que aún no se realiza">
+                Saldo del presupuesto: <span className="font-semibold text-warning">{formatCurrency(saldoPresupuesto)}</span>
+              </span>
+            )}
             {saldoAFavor > 0 && (
               <span className="text-xs text-ink/60" title="Anticipos o pagos sin asignar">
                 A favor: <span className="font-semibold text-success">{formatCurrency(saldoAFavor)}</span>
@@ -1137,6 +1180,97 @@ export function AgregarPagoDialog({
               </div>
             </div>
           </div>
+
+          {aPagarEnDinero > 0 && !dividirPago && (
+            <button
+              type="button"
+              onClick={() => setDividirPago(true)}
+              className="text-xs font-medium text-accent hover:underline"
+              title="Por ejemplo, $2,000 con tarjeta y $500 en efectivo"
+            >
+              + Dividir el pago en dos formas (efectivo y tarjeta, transferencia…)
+            </button>
+          )}
+          {hayDivision && (
+            <div className="rounded-lg border border-accent/30 bg-accent/5 p-2.5">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-xs font-semibold text-ink/80">Pago dividido en dos formas</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDividirPago(false);
+                    setFormaPago2("");
+                    setMonto2Texto("");
+                    setClavePago2("");
+                  }}
+                  className="text-xs text-ink/50 hover:text-danger"
+                >
+                  Quitar división
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="pago-forma2" className="mb-1 block text-xs font-medium text-ink/60">
+                    Segunda forma de pago
+                  </label>
+                  <select id="pago-forma2" value={formaPago2} onChange={(e) => setFormaPago2(e.target.value)} className={inputClass}>
+                    <option value="" disabled>
+                      Elige una…
+                    </option>
+                    {formasDePago
+                      .filter((f) => f !== formaPago)
+                      .map((f) => (
+                        <option key={f} value={f}>
+                          {f}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="pago-monto2" className="mb-1 block text-xs font-medium text-ink/60">
+                    Monto con {formaPago2 || "la segunda forma"}
+                  </label>
+                  <div className="flex items-center gap-1 text-ink/60">
+                    $
+                    <input
+                      id="pago-monto2"
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={monto2Texto}
+                      placeholder="0"
+                      onChange={(e) => setMonto2Texto(e.target.value)}
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="mt-2 flex items-baseline justify-between text-sm">
+                <span className="text-ink/70">
+                  {formaPago || "Primera forma"}: <span className="font-semibold text-ink">{formatCurrency(Math.max(0, monto1))}</span>
+                  <span className="text-ink/40"> (el resto)</span>
+                </span>
+                <span className="text-ink/70">
+                  {formaPago2 || "Segunda forma"}: <span className="font-semibold text-ink">{formatCurrency(monto2)}</span>
+                </span>
+              </div>
+              <div className="mt-2">
+                <label htmlFor="pago-clave2" className="mb-1 block text-xs font-medium text-ink/60">
+                  Clave del pago con {formaPago2 || "la segunda forma"} <span className="font-normal text-ink/40">(opcional)</span>
+                </label>
+                <input
+                  id="pago-clave2"
+                  type="text"
+                  maxLength={60}
+                  autoComplete="off"
+                  value={clavePago2}
+                  onChange={(e) => setClavePago2(e.target.value)}
+                  placeholder="Folio o referencia"
+                  className={inputClass}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         {faltantes.length > 0 && <p className="mt-3 text-[11px] text-warning">Para guardar falta: {faltantes.join(", ")}.</p>}
@@ -1259,6 +1393,8 @@ export default function Pagos({
   // lo que autorizó y todavía no se cobra, y lo que ya se le debe cobrar (cargos menos pagos). Ver cuentaPaciente.ts.
   const tratamientosPendientes = renglonesCobrables(presupuestos, pagos, devoluciones, { incluirPropuestas: true });
   const { resumen } = calcularCuenta(presupuestos, pagos, devoluciones);
+  // Solo se muestra cuando hay tratamientos aceptados aún por realizar: si no, es lo mismo que el saldo por cobrar.
+  const mostrarSaldoPresupuesto = resumen.aceptadoPendienteDeCobro > 0;
   /** Dinero cobrado en líneas sin tratamiento que NO se dejaron a propósito como anticipo: entra a caja pero no
    * baja ningún saldo (ver calcularSaldoPendiente). */
   const montoSinLigar = pagos.reduce(
@@ -1314,7 +1450,15 @@ export default function Pagos({
         </div>
       )}
 
-      <div className={`grid grid-cols-1 gap-3 ${mostrarCashback ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-3"}`}>
+      <div
+        className={`grid grid-cols-1 gap-3 ${
+          mostrarCashback && mostrarSaldoPresupuesto
+            ? "sm:grid-cols-2 lg:grid-cols-5"
+            : mostrarCashback || mostrarSaldoPresupuesto
+              ? "sm:grid-cols-2 lg:grid-cols-4"
+              : "sm:grid-cols-3"
+        }`}
+      >
         <div className="rounded-xl border border-edge/10 bg-surface p-4">
           <div className="text-[11px] uppercase tracking-wide text-ink/40" title="Lo aceptado que ya corresponde cobrar (por ejemplo, tratamientos realizados).">Cargos</div>
           <div className="mt-1 text-lg font-bold text-ink">{formatCurrency(resumen.cargos)}</div>
@@ -1327,6 +1471,18 @@ export default function Pagos({
           <div className="text-[11px] uppercase tracking-wide text-ink/40" title="Cargos menos pagos aplicados y ajustes. Una cotización no cuenta.">Saldo por cobrar</div>
           <div className="mt-1 text-lg font-bold text-danger">{formatCurrency(resumen.porCobrar)}</div>
         </div>
+        {mostrarSaldoPresupuesto && (
+          <div className="rounded-xl border border-warning/30 bg-warning/5 p-4">
+            <div
+              className="text-[11px] uppercase tracking-wide text-ink/40"
+              title="Todo el presupuesto aceptado que falta por pagar: lo ya realizado sin pagar más lo que aún no se realiza, menos lo abonado."
+            >
+              Saldo del presupuesto
+            </div>
+            <div className="mt-1 text-lg font-bold text-warning">{formatCurrency(resumen.saldoPresupuesto)}</div>
+            <div className="mt-0.5 text-[11px] text-ink/50">Incluye lo aceptado aún por realizar</div>
+          </div>
+        )}
         {mostrarCashback && (
           <div className="rounded-xl border border-success/30 bg-success/5 p-4">
             <div className="text-[11px] uppercase tracking-wide text-ink/40">Cashback disponible</div>
@@ -1537,6 +1693,7 @@ export default function Pagos({
           patientId={patientId}
           patientName={patientName}
           saldoPendienteTotal={resumen.porCobrar}
+          saldoPresupuesto={mostrarSaldoPresupuesto ? resumen.saldoPresupuesto : undefined}
           saldoAFavor={resumen.aFavor}
           tratamientosPendientes={tratamientosPendientes}
           formaPagoInicial={formaPagoInicial}

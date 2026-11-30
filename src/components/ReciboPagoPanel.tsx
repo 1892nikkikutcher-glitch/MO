@@ -298,6 +298,12 @@ export default function ReciboPagoPanel({
                 <span className="text-success">{formatCurrency(resumenCuenta.aFavor ?? 0)}</span>
               </div>
             )}
+            {resumenCuenta.saldoPresupuesto !== undefined && (
+              <div className="flex justify-between font-semibold" title="Todo lo aceptado que falta por pagar, incluido lo que aún no se realiza.">
+                <span>Saldo del presupuesto (incluye lo aún por realizar)</span>
+                <span className={resumenCuenta.saldoPresupuesto > 0 ? "text-danger" : "text-success"}>{formatCurrency(resumenCuenta.saldoPresupuesto)}</span>
+              </div>
+            )}
             {resumenCuenta.proximaCita && (
               <div className="flex justify-between pt-1">
                 <span>Próxima cita · {resumenCuenta.proximaCita.fecha.split("-").reverse().join("/")}</span>

@@ -13,6 +13,9 @@ export type ResumenCuentaRecibo = {
   saldo: number;
   /** Dinero del paciente que aún no se aplica a ningún cargo (por ejemplo, un anticipo). Ausente en recibos viejos. */
   aFavor?: number;
+  /** Lo que falta de todo el presupuesto aceptado (lo realizado sin pagar más lo aún por realizar, menos lo abonado).
+   * Solo viaja cuando hay tratamientos aceptados por realizar; ausente en recibos viejos. */
+  saldoPresupuesto?: number;
   proximaCita: { fecha: string; horaInicio: string; tratamientos: string[]; costo: number | null } | null;
 };
 
@@ -56,6 +59,7 @@ export function resumenCuentaRecibo(datos: {
     totalPagado,
     saldo: Math.max(0, saldo),
     aFavor: redondearDinero(Math.max(0, resumen.aFavor)),
+    ...(resumen.aceptadoPendienteDeCobro > 0 ? { saldoPresupuesto: resumen.saldoPresupuesto } : {}),
     proximaCita: cita
       ? { fecha: cita.fecha, horaInicio: cita.horaInicio, tratamientos: cita.tratamientos ?? [], costo: montoDeCostoCita(cita.costo) }
       : null,

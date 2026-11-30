@@ -130,7 +130,7 @@ export async function generarReciboPagoPdf(datos: DatosReciboPagoPdf): Promise<B
 
   // Total, firma y notas necesitan lugar completo: si no caben, van en otra hoja.
   const resumen = datos.resumenCuenta ?? null;
-  if (y + 52 + (resumen ? 40 : 0) + ((pago.saldoAFavorAplicado ?? 0) > 0 ? 12 : 0) > pageHeight - marginBottom) {
+  if (y + 52 + (resumen ? 46 : 0) + ((pago.saldoAFavorAplicado ?? 0) > 0 ? 12 : 0) > pageHeight - marginBottom) {
     doc.addPage();
     y = 20;
   }
@@ -180,6 +180,7 @@ export async function generarReciboPagoPdf(datos: DatosReciboPagoPdf): Promise<B
     filaCuenta("Pagado a la fecha (incluye este pago)", resumen.totalPagado);
     filaCuenta("Saldo por cobrar", resumen.saldo, true);
     if ((resumen.aFavor ?? 0) > 0) filaCuenta("Saldo a favor (por aplicar a tus tratamientos)", resumen.aFavor ?? 0, true);
+    if (resumen.saldoPresupuesto !== undefined) filaCuenta("Saldo del presupuesto (incluye lo aún por realizar)", resumen.saldoPresupuesto, true);
     if (resumen.proximaCita) {
       const { fecha, horaInicio, tratamientos, costo } = resumen.proximaCita;
       y += 1.5;

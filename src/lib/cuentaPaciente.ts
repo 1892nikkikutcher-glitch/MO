@@ -68,6 +68,9 @@ export type ResumenCuenta = {
   porCobrar: number;
   /** Saldo a favor: dinero recibido disponible para aplicar (anticipos y pagos sin asignar). */
   aFavor: number;
+  /** Lo que falta de todo el presupuesto aceptado: lo ya realizado y sin pagar, más lo aceptado que aún no se realiza,
+   * ambos menos lo ya abonado. Con $30,000 aceptados y $4,000 cobrados en dos tratamientos realizados, quedan $26,000. */
+  saldoPresupuesto: number;
 };
 
 const estaRealizado = (avance: AvanceClinico) => avance === "terminado";
@@ -207,16 +210,18 @@ export function calcularCuenta(presupuestos: SavedBudget[], pagos: Pago[], devol
 
   const cargos = suma((r) => r.cargo);
   const porCobrar = suma((r) => r.porCobrar);
+  const aceptadoPendienteDeCobro = suma((r) => (r.aceptadoSinCargo > 0 ? Math.max(0, r.aceptadoSinCargo - Math.max(0, r.pagado)) : 0));
   return {
     renglones,
     resumen: {
       propuesto,
       // Lo autorizado y aún sin cargo, menos lo que ya se recibió por adelantado (eso se ve en "a favor").
-      aceptadoPendienteDeCobro: suma((r) => (r.aceptadoSinCargo > 0 ? Math.max(0, r.aceptadoSinCargo - Math.max(0, r.pagado)) : 0)),
+      aceptadoPendienteDeCobro,
       cargos,
       pagadoACargos: redondearDinero(cargos - porCobrar),
       porCobrar,
       aFavor: redondearDinero(suma((r) => r.aFavor) + mov.sinAsignar),
+      saldoPresupuesto: redondearDinero(porCobrar + aceptadoPendienteDeCobro),
     },
   };
 }
