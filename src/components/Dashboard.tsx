@@ -921,6 +921,14 @@ function DashboardBody({
 
                 <IdentidadYFecha administrador={tituloYNombre(clinicInfo?.administradorTitulo, clinicInfo?.administradorNombre)} lugar={lugarEncabezado} />
                 <span className="hidden shrink-0 truncate text-sm text-ink/50 sm:inline lg:hidden min-[1600px]:inline">{userEmail}</span>
+                {/* En pantallas medianas (1024–1399 px) no cabe el texto de la sesión; queda el círculo con la inicial y los datos al pasar el cursor. */}
+                <span
+                  title={[tituloYNombre(clinicInfo?.administradorTitulo, clinicInfo?.administradorNombre), userEmail].filter(Boolean).join(" · ")}
+                  aria-label={`Sesión iniciada como ${userEmail}`}
+                  className="hidden h-9 w-9 shrink-0 select-none items-center justify-center rounded-full border border-accent/40 bg-accent/10 text-sm font-semibold uppercase text-accent lg:flex min-[1400px]:hidden"
+                >
+                  {(userEmail || "?").trim().charAt(0)}
+                </span>
                 {membresiasDisponibles.length > 1 && (
                   <button
                     onClick={() => setMostrarSelectorClinica(true)}
