@@ -927,7 +927,7 @@ function DashboardBody({
                   aria-label={`Sesión iniciada como ${userEmail}`}
                   className="hidden h-9 w-9 shrink-0 select-none items-center justify-center rounded-full border border-accent/40 bg-accent/10 text-sm font-semibold uppercase text-accent lg:flex min-[1400px]:hidden"
                 >
-                  {(userEmail || "?").trim().charAt(0)}
+                  {(clinicInfo?.administradorNombre || userEmail || "").match(/\p{L}/u)?.[0] ?? "?"}
                 </span>
                 {membresiasDisponibles.length > 1 && (
                   <button
