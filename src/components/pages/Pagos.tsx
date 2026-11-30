@@ -21,6 +21,7 @@ import { medicoPredeterminadoParaPago } from "@/lib/medicoDelPago";
 import { formaPagoHabitual } from "@/lib/formaPagoHabitual";
 import { cashbackAplicable, repartirLineasConCashback } from "@/lib/cashbackEnCobro";
 import { aplicarSaldoAFavorEnCobro } from "@/lib/saldoAFavorEnCobro";
+import { renglonesPresupuestadosDeLaCita } from "@/lib/sugerenciaDeCobro";
 import { combinarPagosParaRecibo, dividirLineasEnDos, totalDeLineas } from "@/lib/pagoMixto";
 import { redondearDinero } from "@/lib/dinero";
 import { FORMA_PAGO_CASHBACK, baseCashbackDePago, calcularCashback, esFormaPagoCashback, otorgarCashbackAPago, puedeOtorgarCashback } from "@/lib/cashback";
@@ -438,16 +439,23 @@ export function AgregarPagoDialog({
   const [consulta, setConsulta] = useState("");
   const [listaAbierta, setListaAbierta] = useState(false);
   const [opcionActiva, setOpcionActiva] = useState(0);
-  const [seleccionados, setSeleccionados] = useState<string[]>([]);
-  const [montos, setMontos] = useState<Record<string, number>>({});
-  /** En lo aceptado que aún no se realiza: encendido = se hizo hoy (se marca terminado y genera su cargo); apagado = anticipo. */
-  const [realizadoHoy, setRealizadoHoy] = useState<Record<string, boolean>>({});
   // Si la cita ya tiene su servicio registrado (un pago anterior), no se vuelve a ofrecer: aparece como cargo por cobrar.
   const sugerenciaYaRegistrada = servicioSugerido
     ? (presupuestosPorPaciente[patientId] ?? []).some((p) => p.id === idServicio(servicioSugerido.origenId))
     : false;
+  // Si lo que dice la cita ya está en el presupuesto del paciente, se cobra ESE renglón en lugar de crear un servicio nuevo
+  // por lo mismo (que dejaba el presupuesto original y, aparte, otro registro duplicado).
+  const [presupuestadosDeLaCita] = useState<RenglonCobrable[] | null>(() =>
+    servicioSugerido && !sugerenciaYaRegistrada ? renglonesPresupuestadosDeLaCita(tratamientosPendientes, servicioSugerido.concepto) : null
+  );
+  const [seleccionados, setSeleccionados] = useState<string[]>(() => presupuestadosDeLaCita?.map((r) => r.id) ?? []);
+  const [montos, setMontos] = useState<Record<string, number>>(() =>
+    Object.fromEntries((presupuestadosDeLaCita ?? []).map((r) => [r.id, r.pendiente]))
+  );
+  /** En lo aceptado que aún no se realiza: encendido = se hizo hoy (se marca terminado y genera su cargo); apagado = anticipo. */
+  const [realizadoHoy, setRealizadoHoy] = useState<Record<string, boolean>>({});
   const [extras, setExtras] = useState<ExtraPago[]>(() =>
-    servicioSugerido && !sugerenciaYaRegistrada
+    servicioSugerido && !sugerenciaYaRegistrada && !presupuestadosDeLaCita
       ? [{ id: `sug-${servicioSugerido.origenId}`, tipo: "servicio", label: servicioSugerido.concepto, monto: servicioSugerido.monto, origenId: servicioSugerido.origenId }]
       : []
   );
