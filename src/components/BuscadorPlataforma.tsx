@@ -137,7 +137,7 @@ export default function BuscadorPlataforma({ onNavigate }: { onNavigate: (pageId
         onFocus={() => setAbierto(true)}
         onKeyDown={alTeclear}
         placeholder="Buscar en MO…"
-        className="h-9 w-36 rounded-lg border border-edge/15 bg-field pl-8 pr-2 text-sm text-ink placeholder-ink/40 outline-none transition-[width] focus:w-56 focus:border-accent/60 sm:w-48 sm:focus:w-72"
+        className="h-9 w-36 rounded-lg border border-edge/15 bg-field pl-8 pr-2 text-sm text-ink placeholder-ink/40 outline-none transition-[width] focus:w-56 focus:border-accent/60 sm:w-36 sm:focus:w-44 2xl:w-48 2xl:focus:w-72"
       />
       {abierto &&
         consulta.trim().length > 0 &&

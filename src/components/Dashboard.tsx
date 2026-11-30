@@ -678,7 +678,7 @@ function IdentidadYFecha({ administrador, lugar }: { administrador: string; luga
   const linea2 = fechaYLugar(hoy ? fechaDeHoyLarga(hoy) : "", lugar);
   if (!administrador && !linea2) return null;
   return (
-    <div className="hidden min-w-0 shrink-0 flex-col leading-tight sm:flex" suppressHydrationWarning>
+    <div className="hidden min-w-0 shrink-0 flex-col leading-tight sm:flex lg:hidden min-[1400px]:flex" suppressHydrationWarning>
       {administrador && <span className="truncate text-sm font-semibold text-ink/80">{administrador}</span>}
       {linea2 && <span className="truncate text-[11px] text-ink/50">{linea2}</span>}
     </div>
@@ -870,7 +870,7 @@ function DashboardBody({
                   onClick={() => setMostrarCompartir(true)}
                   title="Compartir MO"
                   aria-label="Compartir MO por WhatsApp, redes sociales o enlace"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-accent/40 bg-accent/10 text-accent transition-colors hover:bg-accent/20 lg:hidden"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-accent/40 bg-accent/10 text-accent transition-colors hover:bg-accent/20 xl:hidden"
                 >
                   <CompartirIcon />
                 </button>
@@ -920,7 +920,7 @@ function DashboardBody({
                 <BuscadorPlataforma onNavigate={setActivePage} />
 
                 <IdentidadYFecha administrador={tituloYNombre(clinicInfo?.administradorTitulo, clinicInfo?.administradorNombre)} lugar={lugarEncabezado} />
-                <span className="hidden shrink-0 truncate text-sm text-ink/50 sm:inline">{userEmail}</span>
+                <span className="hidden shrink-0 truncate text-sm text-ink/50 sm:inline lg:hidden min-[1600px]:inline">{userEmail}</span>
                 {membresiasDisponibles.length > 1 && (
                   <button
                     onClick={() => setMostrarSelectorClinica(true)}
@@ -933,7 +933,7 @@ function DashboardBody({
                 <button
                   onClick={() => setMostrarCompartir(true)}
                   title="Compartir MO por WhatsApp, redes sociales o enlace"
-                  className="hidden shrink-0 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-2.5 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/20 sm:px-3 lg:flex"
+                  className="hidden shrink-0 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-2.5 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/20 sm:px-3 xl:flex"
                 >
                   <CompartirIcon />
                   Compartir MO
