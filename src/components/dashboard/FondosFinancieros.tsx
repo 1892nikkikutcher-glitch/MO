@@ -110,6 +110,25 @@ function CanalFondos({
   );
 }
 
+/** Deja solo lo que tiene dinero y ordena las llaves: el orden en que se guardaron las formas de pago o los médicos, un
+ * monto en 0 o un médico sin cobros no son diferencias reales. */
+function sinCeros(valor: unknown): unknown {
+  if (valor && typeof valor === "object") {
+    const salida: Record<string, unknown> = {};
+    for (const k of Object.keys(valor).sort()) {
+      const limpio = sinCeros((valor as Record<string, unknown>)[k]);
+      if (limpio !== undefined) salida[k] = limpio;
+    }
+    return Object.keys(salida).length > 0 ? salida : undefined;
+  }
+  return valor ? valor : undefined;
+}
+
+/** ¿Dos desgloses de cobros tienen los mismos montos? Ignora el orden de las llaves y los ceros. */
+function mismosMontos(a: unknown, b: unknown): boolean {
+  return JSON.stringify(sinCeros(a ?? {}) ?? {}) === JSON.stringify(sinCeros(b ?? {}) ?? {});
+}
+
 /** "¿No cuadra?": compara el resumen de cobros guardado contra los pagos reales
  * de todos los expedientes y, si hay diferencia, permite corregir el resumen. */
 function RevisarContraPagos({
@@ -148,8 +167,8 @@ function RevisarContraPagos({
   const guardadoTotal = resultado ? cobradoTotal(resultado.actual) : 0;
   const realTotal = resultado ? cobradoTotal(resultado.nuevo) : 0;
   const cuadra = resultado
-    ? JSON.stringify(resultado.actual.porFechaYFormaPago ?? {}) === JSON.stringify(resultado.nuevo.porFechaYFormaPago) &&
-      JSON.stringify(resultado.actual.porFechaMedicoYFormaPago ?? {}) === JSON.stringify(resultado.nuevo.porFechaMedicoYFormaPago ?? {}) &&
+    ? mismosMontos(resultado.actual.porFechaYFormaPago, resultado.nuevo.porFechaYFormaPago) &&
+      mismosMontos(resultado.actual.porFechaMedicoYFormaPago, resultado.nuevo.porFechaMedicoYFormaPago) &&
       guardadoTotal === realTotal
     : false;
 
