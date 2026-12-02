@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
-import { formatCurrency } from "@/lib/patientData";
+import { formatCurrency, formatCurrencyEntero } from "@/lib/patientData";
 import { toISODate } from "@/lib/agendaHelpers";
 import {
   aprobarSolo,
@@ -423,7 +423,7 @@ export default function Cashback() {
               return (
                 <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
                   <span className="text-ink/80">
-                    {s.nombre} <span className="text-ink/50">· {formatCurrency(p.monto)} vence el {p.fecha.split("-").reverse().join("/")} ({dias <= 0 ? "hoy" : `en ${dias} ${dias === 1 ? "día" : "días"}`})</span>
+                    {s.nombre} <span className="text-ink/50">· {formatCurrencyEntero(p.monto)} vence el {p.fecha.split("-").reverse().join("/")} ({dias <= 0 ? "hoy" : `en ${dias} ${dias === 1 ? "día" : "días"}`})</span>
                   </span>
                   <button
                     onClick={() => avisarVencimiento(s)}

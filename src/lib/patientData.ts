@@ -971,6 +971,12 @@ export function formatCurrency(value: number) {
   return `$${value.toLocaleString("es-MX")}`;
 }
 
+/** Pesos sin centavos, redondeando hacia arriba al siguiente peso ($5.70 → $6). Primero se limpia el ruido
+ * de decimales (18.0000001 no debe subir a $19). */
+export function formatCurrencyEntero(value: number) {
+  return formatCurrency(Math.ceil(Math.round(value * 100) / 100));
+}
+
 export function buildReciboTexto(patientName: string, pago: Pago) {
   const lineas = [
     "Recibo de Pago",

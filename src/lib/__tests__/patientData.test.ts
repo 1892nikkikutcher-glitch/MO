@@ -259,3 +259,19 @@ describe("prueba gratuita de quien ya usaba MO antes de que empezara el cobro", 
     expect(pruebaVencida({ planActivo: "consultorio", pruebaIniciadaEl: "2026-01-01" }, INICIO)).toBe(false);
   });
 });
+
+describe("formatCurrencyEntero", () => {
+  it("sube al siguiente peso y no muestra centavos", async () => {
+    const { formatCurrencyEntero } = await import("../patientData");
+    expect(formatCurrencyEntero(5.7)).toBe("$6");
+    expect(formatCurrencyEntero(43.5)).toBe("$44");
+    expect(formatCurrencyEntero(11.01)).toBe("$12");
+  });
+
+  it("un monto ya entero se queda igual, aunque traiga ruido de decimales", async () => {
+    const { formatCurrencyEntero } = await import("../patientData");
+    expect(formatCurrencyEntero(18)).toBe("$18");
+    expect(formatCurrencyEntero(18.0000001)).toBe("$18");
+    expect(formatCurrencyEntero(0.1 + 0.2 + 59.7)).toBe("$60");
+  });
+});
