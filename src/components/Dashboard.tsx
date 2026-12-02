@@ -706,7 +706,7 @@ function DashboardBody({
   onLogout: () => void;
   esAdmin: boolean;
 }) {
-  const { clinicInfo, suscripcion, membresiasDisponibles, seleccionarClinica, miRol, puedeEliminar, citas, recursos, sedes } = usePatientData();
+  const { clinicInfo, suscripcion, membresiasDisponibles, seleccionarClinica, miRol, puedeEliminar, citas, recursos, sedes, irAPagina, confirmarSalirSinGuardar, setCambiosSinGuardar } = usePatientData();
   // Junto a la fecha va lo escrito en Consultorio o, si está vacío, la sede donde más se atiende (citas de los últimos 6 meses en adelante).
   const lugarEncabezado = useMemo(
     () =>
@@ -809,12 +809,15 @@ function DashboardBody({
     ultimaPaginaRef.current = activePage;
     setPaginaAnterior(historialRef.current[historialRef.current.length - 1] ?? null);
   }, [activePage]);
-  const volverAPaginaAnterior = () => {
-    const destino = historialRef.current.pop() ?? "inicio";
-    regresandoRef.current = true;
-    setPaginaAnterior(historialRef.current[historialRef.current.length - 1] ?? null);
-    setActivePage(destino);
-  };
+  // Primero se pregunta (si hay cambios sin guardar); el historial solo se toca si de verdad se sale.
+  const volverAPaginaAnterior = () =>
+    confirmarSalirSinGuardar(() => {
+      setCambiosSinGuardar(null);
+      const destino = historialRef.current.pop() ?? "inicio";
+      regresandoRef.current = true;
+      setPaginaAnterior(historialRef.current[historialRef.current.length - 1] ?? null);
+      setActivePage(destino);
+    });
   // La flecha sale en las pantallas que se abren desde un submenú (Reportes, Administración, Proveedores).
   const esPaginaDeSubmenu = navItems.some((item) => "children" in item && item.children?.some((c) => c.id === activePage));
   const destinoDeRegreso = paginaAnterior ?? "inicio";
@@ -876,7 +879,7 @@ function DashboardBody({
                 </button>
                 <QuickActionsBar
                   isLight={isLight}
-                  onNavigate={setActivePage}
+                  onNavigate={irAPagina}
                   onOpenPago={() => setShowRegistrarPago(true)}
                   onOpenNuevoPaciente={() => setShowNuevoPaciente(true)}
                 />
@@ -885,7 +888,7 @@ function DashboardBody({
 
                 {esAdmin && (
                   <button
-                    onClick={() => setActivePage("panel-admin")}
+                    onClick={() => irAPagina("panel-admin")}
                     title="Panel de administrador"
                     className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-surface hover:text-ink ${
                       activePage === "panel-admin" ? "text-accent" : "text-ink/60"
@@ -917,7 +920,7 @@ function DashboardBody({
                   <span suppressHydrationWarning>{isLight ? <SunIcon /> : <MoonIcon />}</span>
                 </button>
 
-                <BuscadorPlataforma onNavigate={setActivePage} />
+                <BuscadorPlataforma onNavigate={irAPagina} />
 
                 <IdentidadYFecha administrador={tituloYNombre(clinicInfo?.administradorTitulo, clinicInfo?.administradorNombre)} lugar={lugarEncabezado} />
                 <span className="hidden shrink-0 truncate text-sm text-ink/50 sm:inline lg:hidden min-[1600px]:inline">{userEmail}</span>
@@ -972,7 +975,7 @@ function DashboardBody({
                 <strong>{Math.max(0, diasRestantesDePrueba(suscripcion.pruebaIniciadaEl, INICIO_DEL_COBRO))}</strong>{" "}
                 {diasRestantesDePrueba(suscripcion.pruebaIniciadaEl, INICIO_DEL_COBRO) === 1 ? "día" : "días"} para elegir un plan.
               </span>
-              <button onClick={() => setActivePage("planes")} className="rounded-lg border border-accent/50 bg-accent/15 px-3 py-1 text-xs font-semibold text-accent hover:bg-accent/25">
+              <button onClick={() => irAPagina("planes")} className="rounded-lg border border-accent/50 bg-accent/15 px-3 py-1 text-xs font-semibold text-accent hover:bg-accent/25">
                 Ver planes
               </button>
             </div>
@@ -1068,7 +1071,7 @@ function DashboardBody({
 
       <BottomNav
         active={activePage}
-        onNavigate={setActivePage}
+        onNavigate={irAPagina}
         fanAbierto={fanAbierto}
         onFanAbiertoChange={setFanAbierto}
         insignias={{ "mo-conecta": porAtenderConecta }}

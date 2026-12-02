@@ -1807,15 +1807,21 @@ export function PatientDataProvider({
   const consumirNavegacionExpediente = () => setNavegacionExpediente(null);
 
   const sugerirNuevaCita = (patientId: string, tratamiento: string, cuando?: { fecha: string; horaInicio: string }) => {
-    setNavegacionNuevaCita({ patientId, tratamiento, ...(cuando ?? {}) });
-    onIrAPagina?.("agenda");
+    confirmarSalirSinGuardar(() => {
+      setCambiosSinGuardar(null);
+      setNavegacionNuevaCita({ patientId, tratamiento, ...(cuando ?? {}) });
+      onIrAPagina?.("agenda");
+    });
   };
 
   const consumirNavegacionNuevaCita = () => setNavegacionNuevaCita(null);
 
   const abrirNuevaCitaDesdeInicio = () => {
-    setSolicitudNuevaCitaBlanco(true);
-    onIrAPagina?.("agenda");
+    confirmarSalirSinGuardar(() => {
+      setCambiosSinGuardar(null);
+      setSolicitudNuevaCitaBlanco(true);
+      onIrAPagina?.("agenda");
+    });
   };
 
   const consumirSolicitudNuevaCitaBlanco = () => setSolicitudNuevaCitaBlanco(false);
