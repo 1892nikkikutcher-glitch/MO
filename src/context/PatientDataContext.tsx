@@ -44,7 +44,6 @@ import {
   type Unsubscribe,
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
-import ConfirmarEliminar from "@/components/ConfirmarEliminar";
 import { confirmarHorarioPuro } from "@/lib/horarioAtencion";
 import {
   horarioInicial,
@@ -1062,6 +1061,9 @@ type PatientDataContextValue = {
    * hay, primero pregunta (con un diálogo propio, no window.confirm) y solo
    * la ejecuta si el usuario confirma salir sin guardar. */
   confirmarSalirSinGuardar: (accion: () => void) => void;
+  /** La pantalla con cambios sin guardar registra aquí cómo guardarlos; así el aviso de salida ofrece "Guardar y salir".
+   * La función guarda y devuelve null, o devuelve el texto de lo que falta (y entonces no se sale). Pasar null al desmontar. */
+  registrarGuardadoParaSalir: (guardar: (() => string | null) | null) => void;
   /** Contexto más específico que activePage para el Asistente flotante —
    * ej. una pestaña del Expediente ("pacientes-Pagos") — para que la ayuda
    * mostrada sea más precisa que solo el nombre de la página. Vuelve a
@@ -1467,7 +1469,13 @@ export function PatientDataProvider({
     mensaje: string;
     accion: () => void;
   } | null>(null);
+  const guardadoParaSalirRef = useRef<(() => string | null) | null>(null);
+  const registrarGuardadoParaSalir = (guardar: (() => string | null) | null) => {
+    guardadoParaSalirRef.current = guardar;
+  };
+  const [errorGuardarYSalir, setErrorGuardarYSalir] = useState<string | null>(null);
   const confirmarSalirSinGuardar = (accion: () => void) => {
+    setErrorGuardarYSalir(null);
     if (cambiosSinGuardar) {
       setConfirmacionSalida({ mensaje: cambiosSinGuardar, accion });
     } else {
@@ -3724,6 +3732,7 @@ export function PatientDataProvider({
         clinicInfo,
         setClinicInfo,
         confirmarSalirSinGuardar,
+        registrarGuardadoParaSalir,
         pendingInvite,
         aceptarInvite,
         rechazarInvite,
@@ -3744,17 +3753,50 @@ export function PatientDataProvider({
     >
       {children}
       {confirmacionSalida && (
-        <ConfirmarEliminar
-          titulo="Cambios sin guardar"
-          mensaje={confirmacionSalida.mensaje}
-          confirmLabel="Salir sin guardar"
-          onCancel={() => setConfirmacionSalida(null)}
-          onConfirm={() => {
-            const { accion } = confirmacionSalida;
-            setConfirmacionSalida(null);
-            accion();
-          }}
-        />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="Cambios sin guardar">
+          <div className="w-full max-w-sm rounded-2xl border border-edge/10 bg-modal p-6">
+            <h3 className="text-base font-semibold text-ink">Cambios sin guardar</h3>
+            <p className="mt-2 text-sm text-ink/70">{confirmacionSalida.mensaje}</p>
+            {errorGuardarYSalir && <p className="mt-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">{errorGuardarYSalir}</p>}
+            <div className="mt-6 flex flex-col gap-2">
+              {guardadoParaSalirRef.current && (
+                <button
+                  onClick={() => {
+                    const falta = guardadoParaSalirRef.current?.() ?? null;
+                    if (falta) {
+                      setErrorGuardarYSalir(falta);
+                      return;
+                    }
+                    const { accion } = confirmacionSalida;
+                    setConfirmacionSalida(null);
+                    accion();
+                  }}
+                  className="w-full rounded-lg border border-accent/60 bg-accent/15 py-2.5 text-sm font-semibold text-accent transition-colors hover:bg-accent/25"
+                >
+                  Guardar y salir
+                </button>
+              )}
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setConfirmacionSalida(null)}
+                  className="flex-1 rounded-lg border border-edge/15 py-2.5 text-sm font-semibold text-ink/80 transition-colors hover:bg-surface"
+                >
+                  Cancelar
+                </button>
+                <button
+                  onClick={() => {
+                    const { accion } = confirmacionSalida;
+                    setConfirmacionSalida(null);
+                    accion();
+                  }}
+                  className="flex-1 rounded-lg bg-danger py-2.5 text-sm font-semibold text-black transition-opacity hover:opacity-90"
+                >
+                  Salir sin guardar
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </PatientDataContext.Provider>
   );

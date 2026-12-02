@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Odontograma from "./Odontograma";
 import PresupuestoImpreso from "./PresupuestoImpreso";
 import { usePatientData } from "@/context/PatientDataContext";
@@ -98,7 +98,7 @@ export default function NuevoPresupuesto({
   onSave: (budget: BudgetData) => void;
 }) {
   const patientName = patient.name;
-  const { recursos, citas, procedimientos, setProcedimientos, perfilDoctor, clinicInfo, irAPagina, setCambiosSinGuardar, miRol } =
+  const { recursos, citas, procedimientos, setProcedimientos, perfilDoctor, clinicInfo, irAPagina, setCambiosSinGuardar, registrarGuardadoParaSalir, miRol } =
     usePatientData();
   const medicos = recursos.filter((r) => r.tipo === "medico");
   const procedimientosActivos = procedimientos.filter(esProcedimientoActivo);
@@ -271,9 +271,15 @@ export default function NuevoPresupuesto({
     decisionBorradorTomada &&
     items.length > 0 &&
     (!initialBudget || !sonEquivalentes(items, initialBudget.items));
+  // "Guardar y salir" del aviso: llama a la versión más reciente de guardarParaSalir (con los renglones de ese momento).
+  const guardarParaSalirRef = useRef<() => string | null>(() => null);
   useEffect(() => {
     setCambiosSinGuardar(hayCambiosSinGuardar ? "Presupuesto tiene cambios sin guardar." : null);
-    return () => setCambiosSinGuardar(null);
+    registrarGuardadoParaSalir(hayCambiosSinGuardar ? () => guardarParaSalirRef.current() : null);
+    return () => {
+      setCambiosSinGuardar(null);
+      registrarGuardadoParaSalir(null);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hayCambiosSinGuardar]);
 
@@ -464,6 +470,14 @@ export default function NuevoPresupuesto({
       vigenciaDias,
       fechaVigenciaHasta: calcularFechaVigencia(fecha, vigenciaDias),
     });
+  };
+
+  /** Lo que hace "Guardar y salir": guarda igual que el botón Guardar, o devuelve qué falta (y entonces no se sale). */
+  guardarParaSalirRef.current = () => {
+    if (items.length === 0) return "Agrega al menos un procedimiento antes de guardar.";
+    if (hayRenglonesSinPrecio) return "Completa el precio de todos los renglones antes de guardar.";
+    handleGuardar();
+    return null;
   };
 
   const handleImprimir = () => {
