@@ -1,0 +1,17 @@
+<%- include('partials/header') %>
+<h1>Buscar médico</h1>
+<form action="/medicos" class="search">
+  <input name="q" value="<%= q %>" placeholder="Nombre, especialidad o ciudad" aria-label="Buscar médico">
+  <button class="btn">Buscar</button>
+</form>
+<% if (!doctors.length) { %>
+  <div class="card empty">
+    <p>No encontramos médicos<%= q ? ` para “${q}”` : '' %>.</p>
+    <p class="muted">¿Tu médico no está registrado? Invítalo y te avisaremos cuando se una.</p>
+    <a class="btn" href="<%= user && user.role === 'patient' ? '/paciente#invitar' : '/registro?next=/paciente%23invitar' %>">Invitar a mi médico</a>
+  </div>
+<% } else { %>
+  <div class="grid"><% doctors.forEach(d => { %><%- include('partials/doctor-card', { d }) %><% }) %></div>
+  <p class="muted center mt">¿No encuentras a tu médico? <a href="<%= user && user.role === 'patient' ? '/paciente#invitar' : '/registro?next=/paciente%23invitar' %>">Envíale una invitación</a>.</p>
+<% } %>
+<%- include('partials/footer') %>

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= title %> · Agenda Médica</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230f766e'/><path d='M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6z' fill='white'/></svg>">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a href="/" class="brand"><span class="logo">+</span> Agenda Médica</a>
+    <nav>
+      <a href="/medicos" class="<%= path.startsWith('/medicos') ? 'active' : '' %>">Buscar médico</a>
+      <% if (user) { %>
+        <% if (user.role === 'doctor') { %>
+          <a href="/medico" class="<%= path === '/medico' ? 'active' : '' %>">Mi agenda</a>
+          <a href="/medico/configuracion" class="<%= path.startsWith('/medico/config') ? 'active' : '' %>">Configuración</a>
+        <% } else { %>
+          <a href="/paciente" class="<%= path.startsWith('/paciente') ? 'active' : '' %>">Mis citas</a>
+        <% } %>
+        <form method="post" action="/logout" class="inline">
+          <input type="hidden" name="_csrf" value="<%= csrf %>">
+          <button class="link">Salir</button>
+        </form>
+      <% } else { %>
+        <a href="/login">Entrar</a>
+        <a href="/registro" class="btn btn-sm">Crear cuenta</a>
+      <% } %>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+<% if (flash) { %><div class="flash flash-<%= flash.type %>" role="status"><%= flash.msg %></div><% } %>

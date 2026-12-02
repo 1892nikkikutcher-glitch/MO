@@ -1,0 +1,15 @@
+<%- include('partials/header') %>
+<section class="card narrow auth">
+  <h1>Crear cuenta de paciente</h1>
+  <form method="post" action="/registro">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <input type="hidden" name="next" value="<%= next %>">
+    <label>Nombre completo<input name="name" value="<%= form.name || '' %>" required autocomplete="name"></label>
+    <label>Correo<input type="email" name="email" value="<%= form.email || '' %>" required autocomplete="email"></label>
+    <label>Teléfono (opcional)<input type="tel" name="phone" value="<%= form.phone || '' %>" autocomplete="tel"></label>
+    <label>Contraseña<input type="password" name="password" minlength="8" required autocomplete="new-password"><small class="muted">Mínimo 8 caracteres</small></label>
+    <button class="btn btn-block">Crear cuenta</button>
+  </form>
+  <p class="center small">¿Ya tienes cuenta? <a href="/login">Inicia sesión</a> · ¿Eres médico? <a href="/registro/medico">Regístrate aquí</a></p>
+</section>
+<%- include('partials/footer') %>

@@ -1,0 +1,15 @@
+<%- include('partials/header') %>
+<section class="card narrow">
+  <h1>Invitación para <%= inv.doctor_name %></h1>
+  <p class="muted">Comparte este enlace con tu médico. Cuando se registre, aparecerá en “Mis médicos” y te avisaremos por correo.</p>
+  <div class="copy">
+    <input id="link" value="<%= link %>" readonly aria-label="Enlace de invitación">
+    <button class="btn btn-outline" type="button" onclick="navigator.clipboard.writeText(document.getElementById('link').value).then(() => this.textContent = '¡Copiado!')">Copiar</button>
+  </div>
+  <div class="actions">
+    <a class="btn btn-wa" href="<%= whatsapp %>" target="_blank" rel="noopener">Enviar por WhatsApp</a>
+    <a class="btn btn-outline" href="<%= mailto %>">Enviar desde mi correo</a>
+  </div>
+  <p><a href="/paciente">‹ Volver a mis citas</a></p>
+</section>
+<%- include('partials/footer') %>

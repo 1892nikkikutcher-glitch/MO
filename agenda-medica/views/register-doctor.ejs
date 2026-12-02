@@ -1,0 +1,26 @@
+<%- include('partials/header') %>
+<section class="card narrow auth">
+  <% if (inv) { %>
+    <div class="invite-banner">✉️ <strong><%= inv.patient_name %></strong> te invitó a recibir sus citas en línea.</div>
+  <% } %>
+  <h1>Registro de médicos</h1>
+  <p class="muted">Crea tu perfil gratis. Después podrás configurar horarios, días de atención, costos, tratamientos y conectar tu Google Calendar.</p>
+  <form method="post" action="/registro/medico">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <input type="hidden" name="invitacion" value="<%= inv ? inv.token : '' %>">
+    <label>Nombre como aparecerá a tus pacientes<input name="name" value="<%= form.name || '' %>" placeholder="Dra. Ana López" required></label>
+    <div class="row">
+      <label>Especialidad<input name="specialty" value="<%= form.specialty || '' %>" placeholder="Medicina general" required></label>
+      <label>Cédula profesional<input name="license_number" value="<%= form.license_number || '' %>"></label>
+    </div>
+    <div class="row">
+      <label>Correo<input type="email" name="email" value="<%= form.email || '' %>" required></label>
+      <label>Teléfono<input type="tel" name="phone" value="<%= form.phone || '' %>"></label>
+    </div>
+    <label>Ciudad<input name="city" value="<%= form.city || '' %>"></label>
+    <label>Contraseña<input type="password" name="password" minlength="8" required autocomplete="new-password"><small class="muted">Mínimo 8 caracteres</small></label>
+    <button class="btn btn-block">Crear mi perfil</button>
+  </form>
+  <p class="center small">¿Ya tienes cuenta? <a href="/login">Inicia sesión</a></p>
+</section>
+<%- include('partials/footer') %>

@@ -1,0 +1,22 @@
+{
+  "name": "agenda-medica",
+  "version": "1.0.0",
+  "description": "Plataforma de citas médicas con invitaciones a médicos y sincronización con Google Calendar",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "seed": "node scripts/seed.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "ejs": "^7.0.2",
+    "express": "^4.22.3",
+    "express-session": "^1.19.0",
+    "nodemailer": "^10.6.1"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22.5"
+  }
+}

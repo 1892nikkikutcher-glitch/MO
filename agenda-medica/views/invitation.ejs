@@ -1,0 +1,20 @@
+<%- include('partials/header') %>
+<section class="card narrow center pad-xl">
+  <div class="big-ico">✉️</div>
+  <h1>Hola, <%= inv.doctor_name %></h1>
+  <p class="lead"><strong><%= inv.patient_name %></strong>, tu paciente, te invita a unirte a Agenda Médica para poder agendar sus consultas contigo en línea.</p>
+  <% if (inv.message) { %><blockquote>“<%= inv.message %>”</blockquote><% } %>
+  <ul class="checklist left">
+    <li>Define tus días y horarios de atención</li>
+    <li>Publica el costo de consulta y tus tratamientos</li>
+    <li>Sincroniza las citas con tu Google Calendar</li>
+    <li>Recibe y confirma citas sin llamadas ni mensajes</li>
+  </ul>
+  <% if (inv.status === 'accepted') { %>
+    <p class="muted">Esta invitación ya fue aceptada.</p>
+    <a class="btn" href="/login">Iniciar sesión</a>
+  <% } else { %>
+    <a class="btn" href="/registro/medico?invitacion=<%= inv.token %>">Registrarme gratis</a>
+  <% } %>
+</section>
+<%- include('partials/footer') %>

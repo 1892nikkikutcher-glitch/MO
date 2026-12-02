@@ -1,0 +1,9 @@
+<a class="card doctor-card" href="/medicos/<%= d.id %>">
+  <div class="avatar"><%= d.name.replace(/^(dr|dra)\.?\s+/i, '').split(' ').map(w => w[0]).slice(0, 2).join('') %></div>
+  <div class="grow">
+    <h3><%= d.name %></h3>
+    <p class="muted"><%= d.specialty %><%= d.city ? ' · ' + d.city : '' %></p>
+    <% if (d.consultation_fee > 0) { %><p class="price">Consulta desde <strong><%= money(d.consultation_fee, d.currency) %></strong></p><% } %>
+  </div>
+  <span class="chev">›</span>
+</a>

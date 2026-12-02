@@ -1,0 +1,67 @@
+<%- include('partials/header') %>
+<div class="section-head">
+  <h1>Mi agenda</h1>
+  <a class="btn btn-outline" href="/medicos/<%= doc.id %>" target="_blank">Ver mi perfil público</a>
+</div>
+
+<% if (!setup.schedule || !setup.fee || !setup.treatments || !setup.google) { %>
+<div class="card setup">
+  <h2>Completa tu configuración</h2>
+  <ul class="checklist">
+    <li class="<%= setup.schedule ? 'done' : '' %>"><a href="/medico/configuracion?tab=horario">Días y horarios de atención</a></li>
+    <li class="<%= setup.fee ? 'done' : '' %>"><a href="/medico/configuracion?tab=perfil">Costo de consulta y datos del consultorio</a></li>
+    <li class="<%= setup.treatments ? 'done' : '' %>"><a href="/medico/configuracion?tab=tratamientos">Tratamientos que ofreces</a></li>
+    <li class="<%= setup.google ? 'done' : '' %>"><a href="/medico/configuracion?tab=google">Conectar Google Calendar</a></li>
+  </ul>
+</div>
+<% } %>
+
+<div class="stats">
+  <div class="card stat"><span>Hoy</span><strong><%= stats.today %></strong></div>
+  <div class="card stat"><span>Próximos 7 días</span><strong><%= stats.week %></strong></div>
+  <div class="card stat <%= stats.pending ? 'stat-warn' : '' %>"><span>Por confirmar</span><strong><%= stats.pending %></strong></div>
+  <div class="card stat"><span>Google Calendar</span><strong class="small-stat"><%= doc.google_email ? '✓ ' + doc.google_email : 'No conectado' %></strong></div>
+</div>
+
+<div class="card share-box">
+  <div><strong>Comparte tu enlace de citas</strong><p class="muted small">Envíalo a tus pacientes o ponlo en tus redes.</p></div>
+  <div class="copy">
+    <input id="mylink" value="<%= APP_URL %>/medicos/<%= doc.id %>" readonly aria-label="Tu enlace de citas">
+    <button class="btn btn-outline" type="button" onclick="navigator.clipboard.writeText(document.getElementById('mylink').value).then(() => this.textContent = '¡Copiado!')">Copiar</button>
+  </div>
+</div>
+
+<h2>Próximas citas</h2>
+<% const days = Object.keys(byDay).sort(); %>
+<% if (!days.length) { %><div class="card empty"><p class="muted">No tienes citas próximas.</p></div><% } %>
+<% days.forEach(day => { %>
+  <h3 class="day-title"><%= day === today ? 'Hoy · ' : '' %><%= t.formatDateLong(t.zonedToUtc(day, '12:00', doc.timezone), doc.timezone) %></h3>
+  <div class="card">
+    <table class="table agenda">
+      <% byDay[day].forEach(a => { %>
+        <tr>
+          <td class="time"><%= t.timeInTz(Date.parse(a.start_at), doc.timezone) %><br><small class="muted"><%= t.timeInTz(Date.parse(a.end_at), doc.timezone) %></small></td>
+          <td>
+            <strong><%= a.patient_name %></strong> <span class="badge <%= STATUS[a.status].cls %>"><%= STATUS[a.status].label %></span>
+            <% if (a.google_event_id) { %><span class="badge info" title="Sincronizada con Google Calendar">G</span><% } %><br>
+            <small><%= a.service_name %> · <%= money(a.price, doc.currency) %></small><br>
+            <small class="muted"><%= a.patient_email %><%= a.patient_phone ? ' · ' + a.patient_phone : '' %></small>
+            <% if (a.notes) { %><p class="small note">📝 <%= a.notes %></p><% } %>
+          </td>
+          <td class="right nowrap">
+            <% if (a.status === 'pending') { %>
+              <form method="post" action="/citas/<%= a.id %>/confirmar" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-sm">Confirmar</button></form>
+            <% } %>
+            <% if (a.status === 'confirmed' && Date.parse(a.start_at) < Date.now()) { %>
+              <form method="post" action="/citas/<%= a.id %>/completar" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-sm btn-outline">Atendida</button></form>
+            <% } %>
+            <% if (['pending','confirmed'].includes(a.status)) { %>
+              <form method="post" action="/citas/<%= a.id %>/cancelar" class="inline" onsubmit="return confirm('¿Cancelar esta cita? Se avisará al paciente.')"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-sm btn-danger">Cancelar</button></form>
+            <% } %>
+          </td>
+        </tr>
+      <% }) %>
+    </table>
+  </div>
+<% }) %>
+<%- include('partials/footer') %>
