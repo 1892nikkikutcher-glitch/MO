@@ -88,6 +88,21 @@ public/styles.css      Estilos
 scripts/seed.js        Datos de demostración
 ```
 
+## Publicar en Railway
+
+La app está lista para Railway: usa el puerto, el dominio público (`RAILWAY_PUBLIC_DOMAIN`) y el volumen
+(`RAILWAY_VOLUME_MOUNT_PATH`) que Railway asigna, y genera sola el secreto de sesiones si no defines `SESSION_SECRET`.
+
+1. En https://railway.com crea un proyecto: **New Project → Deploy from GitHub repo** y elige este repositorio.
+2. En el servicio, **Settings → Source → Root Directory**: `/agenda-medica`.
+3. **Volumen (obligatorio, aquí se guarda la base de datos):** clic derecho en el servicio → **Attach volume**, ruta de montaje `/data`.
+4. **Settings → Networking → Generate Domain** para obtener la dirección pública (`https://….up.railway.app`).
+5. Variables opcionales en **Variables**: `DEFAULT_TIMEZONE`, `DEFAULT_CURRENCY`, `GOOGLE_CLIENT_ID`,
+   `GOOGLE_CLIENT_SECRET`, `SMTP_*`, `MAIL_FROM`. Si usas un dominio propio, define también `APP_URL`.
+6. En Google Cloud agrega el URI de redireccionamiento `https://TU-DOMINIO/google/callback`.
+
+Notas: usa una sola réplica (SQLite vive en el volumen). La dirección `/salud` sirve como verificación de salud.
+
 ## Para producción
 
 - Usa HTTPS y pon `APP_URL=https://tu-dominio` y un `SESSION_SECRET` largo y aleatorio.

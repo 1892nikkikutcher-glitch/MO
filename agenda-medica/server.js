@@ -1,5 +1,9 @@
 // Agenda Médica — servidor principal
 try { process.loadEnvFile?.('.env'); } catch { /* sin archivo .env */ }
+// En Railway, si no se define APP_URL se usa el dominio público que asigna Railway
+if (!process.env.APP_URL && process.env.RAILWAY_PUBLIC_DOMAIN) {
+  process.env.APP_URL = `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`;
+}
 
 const express = require('express');
 const session = require('express-session');
@@ -7,7 +11,7 @@ const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const path = require('path');
 
-const { db, tx } = require('./src/db');
+const { db, tx, dataDir } = require('./src/db');
 const SqliteStore = require('./src/session-store');
 const t = require('./src/time');
 const google = require('./src/google');
@@ -21,6 +25,17 @@ const APP_URL = process.env.APP_URL || `http://localhost:${PORT}`;
 const DEFAULT_TZ = process.env.DEFAULT_TIMEZONE || 'America/Mexico_City';
 const DEFAULT_CURRENCY = process.env.DEFAULT_CURRENCY || 'MXN';
 
+// Secreto de sesiones: SESSION_SECRET o, si no existe, uno aleatorio guardado junto a la base de datos
+function sessionSecret() {
+  if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
+  const fs = require('fs');
+  const file = path.join(dataDir, '.session-secret');
+  try { return fs.readFileSync(file, 'utf8').trim(); } catch { /* se crea abajo */ }
+  const secret = crypto.randomBytes(48).toString('hex');
+  fs.writeFileSync(file, secret, { mode: 0o600 });
+  return secret;
+}
+
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 app.set('trust proxy', 1);
@@ -28,7 +43,7 @@ app.use(express.urlencoded({ extended: false }));
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(session({
   store: new SqliteStore(),
-  secret: process.env.SESSION_SECRET || 'cambia-este-secreto',
+  secret: sessionSecret(),
   resave: false,
   saveUninitialized: false,
   cookie: { httpOnly: true, sameSite: 'lax', secure: APP_URL.startsWith('https://'), maxAge: 30 * 86400000 },
@@ -89,6 +104,9 @@ function login(req, userId) {
 }
 
 function homeFor(user) { return user.role === 'doctor' ? '/medico' : '/paciente'; }
+
+// Verificación de salud para el proveedor de hosting
+app.get('/salud', (req, res) => res.json({ ok: true }));
 
 // ---------- páginas públicas ----------
 function searchDoctors(q) {
@@ -540,7 +558,7 @@ app.use((err, req, res, _next) => {
 });
 
 if (require.main === module) {
-  app.listen(PORT, () => {
+  app.listen(PORT, '0.0.0.0', () => {
     console.log(`Agenda Médica en ${APP_URL}`);
     if (!google.isConfigured()) console.log('ℹ️  Google Calendar sin configurar (ver README).');
     if (!mailer.isConfigured()) console.log('ℹ️  SMTP sin configurar: los correos se mostrarán en consola.');
