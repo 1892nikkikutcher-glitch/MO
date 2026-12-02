@@ -5,18 +5,17 @@ import { usePatientData } from "@/context/PatientDataContext";
 import {
   tipoFaltanteOptions,
   urgenciaFaltanteOptions,
-  estadoCaducidad,
   limpiarTelefono,
   buildMensajeDeposito,
   buildMensajeRecordatorio,
   urgenciaDe,
   type Deposito,
   type ArticuloFaltante,
-  type ArticuloCaducidad,
   type TipoFaltante,
   type UrgenciaFaltante,
 } from "@/lib/depositoDental";
 import ConfirmarEliminar from "@/components/ConfirmarEliminar";
+import ControlCaducidades from "@/components/pages/ControlCaducidades";
 
 const inputClass =
   "w-full rounded-lg border border-edge/10 bg-field px-3 py-2 text-sm text-ink placeholder-ink/30 outline-none focus:border-accent/60";
@@ -274,103 +273,10 @@ function AgregarFaltanteDialog({
   );
 }
 
-function AgregarCaducidadDialog({
-  onClose,
-  onAdd,
-}: {
-  onClose: () => void;
-  onAdd: (data: Omit<ArticuloCaducidad, "id" | "creadoEn">) => void;
-}) {
-  const [nombre, setNombre] = useState("");
-  const [lote, setLote] = useState("");
-  const [fechaCaducidad, setFechaCaducidad] = useState("");
-
-  const puedeGuardar = nombre.trim().length > 0 && fechaCaducidad.length > 0;
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-sm rounded-2xl border border-edge/10 bg-modal p-6">
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-base font-semibold text-ink">Agregar Producto</h3>
-          <button
-            onClick={onClose}
-            className="flex h-7 w-7 items-center justify-center rounded-full text-ink/50 hover:bg-surface hover:text-ink"
-          >
-            ✕
-          </button>
-        </div>
-        <div className="space-y-4">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-ink/60">
-              Cemento o medicamento
-            </label>
-            <input
-              type="text"
-              value={nombre}
-              onChange={(e) => setNombre(e.target.value)}
-              placeholder="Ej. Cemento de ionómero de vidrio"
-              className={inputClass}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-ink/60">Lote (opcional)</label>
-            <input
-              type="text"
-              value={lote}
-              onChange={(e) => setLote(e.target.value)}
-              className={inputClass}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-ink/60">
-              Fecha de caducidad
-            </label>
-            <input
-              type="date"
-              value={fechaCaducidad}
-              onChange={(e) => setFechaCaducidad(e.target.value)}
-              className={inputClass}
-            />
-          </div>
-        </div>
-        <div className="mt-6 flex justify-end gap-3">
-          <button
-            onClick={onClose}
-            className="rounded-lg border border-edge/15 px-4 py-2 text-sm font-semibold text-ink/80 transition-colors hover:bg-surface"
-          >
-            Cancelar
-          </button>
-          <button
-            onClick={() =>
-              puedeGuardar && onAdd({ nombre: nombre.trim(), lote: lote.trim(), fechaCaducidad })
-            }
-            disabled={!puedeGuardar}
-            className="rounded-lg border border-accent/60 bg-accent/15 px-5 py-2 text-sm font-semibold text-accent transition-opacity hover:bg-accent/25 disabled:opacity-40"
-          >
-            Guardar
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 const urgenciaEstilos: Record<UrgenciaFaltante, string> = {
   Alta: "bg-danger/10 text-danger",
   Media: "bg-accent/10 text-accent",
   Baja: "bg-success/10 text-success",
-};
-
-const estadoCaducidadEstilos: Record<string, string> = {
-  vigente: "bg-success/10 text-success",
-  "por-vencer": "bg-accent/10 text-accent",
-  caducado: "bg-danger/10 text-danger",
-};
-
-const estadoCaducidadLabel: Record<string, string> = {
-  vigente: "Vigente",
-  "por-vencer": "Por vencer",
-  caducado: "Caducado",
 };
 
 export default function DepositoDental() {
@@ -379,18 +285,14 @@ export default function DepositoDental() {
     setDepositos,
     articulosFaltantes,
     setArticulosFaltantes,
-    articulosCaducidad,
-    setArticulosCaducidad,
     clinicInfo,
     perfilDoctor,
   } = usePatientData();
 
   const [showDeposito, setShowDeposito] = useState(false);
   const [showFaltante, setShowFaltante] = useState(false);
-  const [showCaducidad, setShowCaducidad] = useState(false);
   const [depositoAEliminar, setDepositoAEliminar] = useState<Deposito | null>(null);
   const [faltanteAEliminar, setFaltanteAEliminar] = useState<ArticuloFaltante | null>(null);
-  const [caducidadAEliminar, setCaducidadAEliminar] = useState<ArticuloCaducidad | null>(null);
 
   const clinicaNombre = clinicInfo?.nombre || "";
 
@@ -546,69 +448,7 @@ export default function DepositoDental() {
         )}
       </CardShell>
 
-      <CardShell
-        title="Control de Caducidades"
-        subtitle="Fechas de caducidad de cementos y medicamentos, para cambiarlos a tiempo."
-        action={
-          <button
-            onClick={() => setShowCaducidad(true)}
-            className="rounded-lg border border-accent/50 bg-accent/10 px-4 py-2 text-xs font-semibold text-accent transition-colors hover:bg-accent/20"
-            style={{ boxShadow: "0 0 12px -2px rgb(var(--accent-rgb) / 0.5)" }}
-          >
-            + Agregar Producto
-          </button>
-        }
-      >
-        {articulosCaducidad.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-edge/15 p-8 text-center text-sm text-ink/30">
-            No hay productos con fecha de caducidad registrada.
-          </div>
-        ) : (
-          <div className="overflow-x-auto rounded-xl border border-edge/10">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-edge/10 text-xs uppercase tracking-wide text-ink/40">
-                  <th className="px-4 py-3 font-medium">Producto</th>
-                  <th className="px-4 py-3 font-medium">Lote</th>
-                  <th className="px-4 py-3 font-medium">Fecha de caducidad</th>
-                  <th className="px-4 py-3 font-medium">Estado</th>
-                  <th className="px-4 py-3 text-right font-medium">Acción</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[...articulosCaducidad]
-                  .sort((a, b) => a.fechaCaducidad.localeCompare(b.fechaCaducidad))
-                  .map((a) => {
-                    const estado = estadoCaducidad(a.fechaCaducidad);
-                    return (
-                      <tr key={a.id} className="border-b border-edge/5 last:border-0">
-                        <td className="px-4 py-3 text-ink/80">{a.nombre}</td>
-                        <td className="px-4 py-3 text-ink/60">{a.lote || "—"}</td>
-                        <td className="px-4 py-3 text-ink/60">{a.fechaCaducidad}</td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${estadoCaducidadEstilos[estado]}`}
-                          >
-                            {estadoCaducidadLabel[estado]}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            onClick={() => setCaducidadAEliminar(a)}
-                            title="Eliminar"
-                            className="ml-auto flex h-7 w-7 items-center justify-center rounded-full border border-danger/20 text-danger/50 transition-colors hover:border-danger/60 hover:text-danger"
-                          >
-                            <TrashIcon />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </CardShell>
+      <ControlCaducidades />
 
       {showDeposito && (
         <AgregarDepositoDialog
@@ -638,21 +478,6 @@ export default function DepositoDental() {
         />
       )}
 
-      {showCaducidad && (
-        <AgregarCaducidadDialog
-          onClose={() => setShowCaducidad(false)}
-          onAdd={(data) => {
-            const nuevo: ArticuloCaducidad = {
-              id: `c${Date.now()}`,
-              creadoEn: new Date().toISOString(),
-              ...data,
-            };
-            setArticulosCaducidad((prev) => [nuevo, ...prev]);
-            setShowCaducidad(false);
-          }}
-        />
-      )}
-
       {depositoAEliminar && (
         <ConfirmarEliminar
           titulo="¿Eliminar este depósito dental?"
@@ -673,18 +498,6 @@ export default function DepositoDental() {
           onConfirm={() => {
             setArticulosFaltantes((prev) => prev.filter((x) => x.id !== faltanteAEliminar.id));
             setFaltanteAEliminar(null);
-          }}
-        />
-      )}
-
-      {caducidadAEliminar && (
-        <ConfirmarEliminar
-          titulo="¿Eliminar este producto?"
-          mensaje={`Vas a eliminar "${caducidadAEliminar.nombre}" del control de caducidades. Quedará guardado en la Papelera por si necesitas recuperarlo.`}
-          onCancel={() => setCaducidadAEliminar(null)}
-          onConfirm={() => {
-            setArticulosCaducidad((prev) => prev.filter((x) => x.id !== caducidadAEliminar.id));
-            setCaducidadAEliminar(null);
           }}
         />
       )}

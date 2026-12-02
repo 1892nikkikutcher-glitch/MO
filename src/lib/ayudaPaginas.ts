@@ -285,9 +285,10 @@ export const ayudaPaginas: Record<string, AyudaPagina> = {
   },
   inventario: {
     titulo: "Inventario",
-    resumen: "El inventario del consultorio, separado en cuatro pestañas: Instrumental, Material, Equipo y Muebles. Por ahora son solo la estructura; el contenido llegará en una próxima actualización.",
+    resumen: "El inventario del consultorio, separado en cuatro pestañas: Instrumental, Material, Equipo y Muebles. Material ya trae el control de caducidades; el resto del contenido llegará en una próxima actualización.",
     puntos: [
       "Instrumental: lo que se esteriliza y se reutiliza. Material: los consumibles. Equipo: los aparatos. Muebles: el mobiliario.",
+      "En Material están las fechas de caducidad de cementos y medicamentos: es la misma lista de Proveedores → Depósito Dental, lo que anotes en una aparece en la otra.",
       "Para el mantenimiento y las fallas de los aparatos, usa «Mantenimiento de equipos», que ya funciona.",
     ],
   },
