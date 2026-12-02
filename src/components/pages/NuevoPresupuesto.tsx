@@ -851,6 +851,31 @@ export default function NuevoPresupuesto({
                   className="w-full rounded-lg border border-edge/10 bg-field px-3 py-2 text-sm text-ink placeholder-ink/30 outline-none focus:border-accent/60"
                 />
               )}
+              {editandoItemId && (
+                <div className="space-y-2 rounded-lg border border-edge/10 bg-field/50 p-2.5 text-xs text-ink/60">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span>Dientes de este renglón:</span>
+                    {selectedTeeth.length === 0 && <span className="text-ink/40">ninguno marcado</span>}
+                    {[...selectedTeeth].sort((a, b) => a - b).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => toggleTooth(t)}
+                        title={`Quitar el diente ${t} de este renglón`}
+                        className="rounded-full border border-edge/15 px-2 py-0.5 font-semibold text-ink/70 hover:border-danger/50 hover:text-danger"
+                      >
+                        {t} ✕
+                      </button>
+                    ))}
+                  </div>
+                  <div className="font-semibold text-ink/80">
+                    Quedará:{" "}
+                    {formatCurrency(Number(personalizadoPrecio) || 0)} × {multiplicador} {palabraUnidad(multiplicador)}
+                    {Number(descuentoPct) > 0 ? ` − ${descuentoPct}%` : ""} ={" "}
+                    {formatCurrency(Math.round((Number(personalizadoPrecio) || 0) * multiplicador * (1 - (Number(descuentoPct) || 0) / 100) * 100) / 100)}
+                  </div>
+                </div>
+              )}
               {!editandoItemId && puedeGuardarEnCatalogo && (
                 <label className="flex items-center gap-2 text-xs text-ink/60">
                   <input type="checkbox" checked={guardarEnCatalogo} onChange={(e) => setGuardarEnCatalogo(e.target.checked)} className="accent-[color:var(--accent)]" />
