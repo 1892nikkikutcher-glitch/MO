@@ -16,8 +16,8 @@ export const INICIO_DEL_COBRO = "2026-10-27";
  *
  * Cambiar estos valores no toca a quien ya reclamó: su fecha de término ya quedó guardada. */
 export const CAMPANA_ANIO_GRATIS = {
-  // Apagada hasta confirmar el cupo y publicar las reglas de Firestore (ver firestore.rules > clinics).
-  activa: false,
+  // Encendida el 2026-12-04 (cupo y duración confirmados; reglas de Firestore publicadas ese mismo día).
+  activa: true,
   cupo: 300,
   dias: 365,
 } as const;
