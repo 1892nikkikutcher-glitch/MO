@@ -105,6 +105,9 @@ function useCitasEnRango(clinicUid: string | null, desdeISO: string, hastaISO: s
   return citasEnRango;
 }
 
+/** Alto (px) desde el que una tarjeta de cita cabe con tres líneas; por debajo, el estado sube a la primera. */
+const ALTO_PARA_ESTADO_ABAJO = 48;
+
 export default function Agenda() {
   const {
     recursos: recursosDeLaClinica,
@@ -1095,15 +1098,20 @@ export default function Agenda() {
                             ["--stripe" as string]: stripe,
                             ...(arrastrando ? { boxShadow: `0 0 10px ${hexToRgba(stripe, 0.85)}` } : {}),
                           }}
-                          title={`${cita.horaInicio}–${cita.horaFin} · ${nombrePaciente(patients, cita)} · ${medico?.nombre ?? unidad?.nombre ?? "Sin asignar"} — arrastra para cambiar el horario`}
+                          title={`${cita.horaInicio}–${cita.horaFin} · ${nombrePaciente(patients, cita)} · ${cita.estatus} · ${medico?.nombre ?? unidad?.nombre ?? "Sin asignar"} — arrastra para cambiar el horario`}
                         >
                           <div
                             className="pointer-events-none absolute inset-0"
                             style={{ backgroundColor: hexToRgba(stripe, 0.07) }}
                           />
                           <div className="relative px-1.5 py-1">
-                            <div className="truncate font-semibold">
-                              {cita.horaInicio} {nombrePaciente(patients, cita)}
+                            {/* En las citas cortas (30 min) las líneas de abajo no caben y el estado quedaba recortado:
+                                ahí va en la primera línea; en las altas se queda abajo para no encimarse al nombre. */}
+                            <div className="flex items-center gap-1">
+                              <span className="min-w-0 flex-1 truncate font-semibold">
+                                {cita.horaInicio} {nombrePaciente(patients, cita)}
+                              </span>
+                              {height < ALTO_PARA_ESTADO_ABAJO && <AppointmentStatusBadge estatus={cita.estatus} />}
                             </div>
                             {(cita.tratamientos ?? []).length > 0 && (
                               <div className="truncate text-ink/60">
@@ -1115,10 +1123,10 @@ export default function Agenda() {
                                 )}
                               </div>
                             )}
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                              <AppointmentStatusBadge estatus={cita.estatus} />
+                            <div className="mt-0.5 flex items-center gap-1">
+                              {height >= ALTO_PARA_ESTADO_ABAJO && <AppointmentStatusBadge estatus={cita.estatus} />}
                               {(medico || unidad) && (
-                                <span className="truncate text-[9px] text-ink/40">
+                                <span className="min-w-0 truncate text-[9px] text-ink/40">
                                   {medico?.nombre}
                                   {medico && unidad ? " · " : ""}
                                   {unidad?.nombre}
