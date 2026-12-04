@@ -366,22 +366,22 @@ export default function Cashback() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-xl border border-edge/10 bg-inset p-4" title="Todo el cashback que se ha dado a los pacientes (aprobado), desde que empezó el programa.">
           <div className="text-[11px] uppercase tracking-wide text-ink/40">Total otorgado</div>
-          <div className="mt-1 text-xl font-bold text-ink">{formatCurrency(totales.otorgado)}</div>
+          <div className="mt-1 text-xl font-bold text-ink">{formatCurrencyEntero(totales.otorgado)}</div>
           <div className="mt-0.5 text-[11px] text-ink/50">Lo que has regalado en total</div>
         </div>
         <div className="rounded-xl border border-edge/10 bg-inset p-4" title="Lo que los pacientes ya usaron para pagar con cashback.">
           <div className="text-[11px] uppercase tracking-wide text-ink/40">Usado por pacientes</div>
-          <div className="mt-1 text-xl font-bold text-ink">{formatCurrency(totales.usado)}</div>
+          <div className="mt-1 text-xl font-bold text-ink">{formatCurrencyEntero(totales.usado)}</div>
           <div className="mt-0.5 text-[11px] text-ink/50">{totales.otorgado > 0 ? `${Math.round((totales.usado / totales.otorgado) * 100)}% de lo otorgado` : "Todavía nada"}</div>
         </div>
         <div className="rounded-xl border border-edge/10 bg-inset p-4" title="Lo que la clínica debe en atenciones: guárdalo como una reserva aparte, no como dinero libre.">
           <div className="text-[11px] uppercase tracking-wide text-ink/40">Por redimir</div>
-          <div className="mt-1 text-xl font-bold text-success">{formatCurrency(totalDisponible)}</div>
-          <div className="mt-0.5 text-[11px] text-ink/50">Reserva interna · {totales.pacientesConSaldo} {totales.pacientesConSaldo === 1 ? "paciente" : "pacientes"}{totales.vencido > 0 ? ` · ${formatCurrency(totales.vencido)} vencido` : ""}</div>
+          <div className="mt-1 text-xl font-bold text-success">{formatCurrencyEntero(totalDisponible)}</div>
+          <div className="mt-0.5 text-[11px] text-ink/50">Reserva interna · {totales.pacientesConSaldo} {totales.pacientesConSaldo === 1 ? "paciente" : "pacientes"}{totales.vencido > 0 ? ` · ${formatCurrencyEntero(totales.vencido)} vencido` : ""}</div>
         </div>
         <div className="rounded-xl border border-edge/10 bg-inset p-4">
           <div className="text-[11px] uppercase tracking-wide text-ink/40">Por aprobar</div>
-          <div className="mt-1 text-xl font-bold text-warning">{formatCurrency(totales.porAprobar)}</div>
+          <div className="mt-1 text-xl font-bold text-warning">{formatCurrencyEntero(totales.porAprobar)}</div>
           <div className="mt-0.5 text-[11px] text-ink/50">{pendientes.length} {pendientes.length === 1 ? "movimiento" : "movimientos"} · {porVencer.length} por vencer en {DIAS_AVISO_VENCIMIENTO} días</div>
         </div>
       </div>
@@ -443,7 +443,7 @@ export default function Cashback() {
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-sm font-semibold uppercase tracking-wide text-ink/60">Saldos por paciente</h3>
           <span className="text-xs text-ink/50">
-            Por redimir: <span className="font-semibold text-success">{formatCurrency(totalDisponible)}</span> · Otorgado: <span className="font-semibold text-ink">{formatCurrency(totales.otorgado)}</span>
+            Por redimir: <span className="font-semibold text-success">{formatCurrencyEntero(totalDisponible)}</span> · Otorgado: <span className="font-semibold text-ink">{formatCurrencyEntero(totales.otorgado)}</span>
           </span>
         </div>
         {saldos.length === 0 ? (
@@ -470,11 +470,11 @@ export default function Cashback() {
                         {s.nombre || "Paciente"}
                       </button>
                     </td>
-                    <td className="py-2 text-right text-ink/70">{formatCurrency(s.saldo.otorgado)}</td>
-                    <td className="py-2 text-right text-ink/70">{s.saldo.usado > 0 ? formatCurrency(s.saldo.usado) : "—"}</td>
-                    <td className="py-2 text-right font-semibold text-success">{formatCurrency(s.saldo.disponible)}</td>
-                    <td className="py-2 text-right text-ink/60">{s.saldo.porLiberar > 0 ? formatCurrency(s.saldo.porLiberar) : "—"}</td>
-                    <td className="py-2 text-right text-warning">{s.saldo.porAprobar + s.saldo.enTransferencia > 0 ? formatCurrency(s.saldo.porAprobar + s.saldo.enTransferencia) : "—"}</td>
+                    <td className="py-2 text-right text-ink/70">{formatCurrencyEntero(s.saldo.otorgado)}</td>
+                    <td className="py-2 text-right text-ink/70">{s.saldo.usado > 0 ? formatCurrencyEntero(s.saldo.usado) : "—"}</td>
+                    <td className="py-2 text-right font-semibold text-success">{formatCurrencyEntero(s.saldo.disponible)}</td>
+                    <td className="py-2 text-right text-ink/60">{s.saldo.porLiberar > 0 ? formatCurrencyEntero(s.saldo.porLiberar) : "—"}</td>
+                    <td className="py-2 text-right text-warning">{s.saldo.porAprobar + s.saldo.enTransferencia > 0 ? formatCurrencyEntero(s.saldo.porAprobar + s.saldo.enTransferencia) : "—"}</td>
                     <td className="py-2 text-right text-ink/50">{s.saldo.proximoAVencer ? s.saldo.proximoAVencer.fecha.split("-").reverse().join("/") : "—"}</td>
                   </tr>
                 ))}

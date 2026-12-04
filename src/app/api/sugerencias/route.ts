@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { dbAdmin } from "@/lib/firebaseAdmin";
 import { verificarSesion } from "@/lib/adminAuth";
+import { avisarInstalacionPorCorreo } from "@/lib/avisoInstalacionCorreo";
 import { categoriaSugerenciaOptions, type ClinicInfo, type ClinicMember, type SugerenciaPlataforma } from "@/lib/patientData";
 
 /** Cualquier clínica puede mandar una sugerencia — el cliente solo manda
@@ -50,6 +51,11 @@ export async function POST(req: NextRequest) {
   };
 
   await dbAdmin.collection("sugerenciasPlataforma").add(nueva);
+
+  // Las solicitudes de instalación asistida son clientes esperando: se avisa por correo (si está configurado).
+  if (categoria === "instalacion") {
+    await avisarInstalacionPorCorreo({ clinicNombre: nueva.clinicNombre, autor: nueva.autor, mensaje });
+  }
 
   return NextResponse.json({ ok: true });
 }

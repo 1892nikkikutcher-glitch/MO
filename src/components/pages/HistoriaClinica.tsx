@@ -1253,6 +1253,7 @@ export default function HistoriaClinica({
     setRespuestasHistoriaClinica,
     irAPagina,
     setCambiosSinGuardar,
+    registrarGuardadoParaSalir,
     patients,
     presupuestosPorPaciente,
     planTratamientoPorPaciente,
@@ -1334,9 +1335,15 @@ export default function HistoriaClinica({
   // Avisa antes de salir (cambiar de pestaña dentro del expediente, ir a
   // otro módulo, o cerrar la pestaña) si hay ediciones sin guardar — antes
   // se perdían silenciosamente al cambiar de pantalla.
+  // "Guardar y salir" del aviso: llama a la versión más reciente de guardar (con lo capturado en ese momento).
+  const guardarParaSalirRef = useRef<() => string | null>(() => null);
   useEffect(() => {
     setCambiosSinGuardar(hayCambiosSinGuardar ? "Historia Clínica tiene cambios sin guardar." : null);
-    return () => setCambiosSinGuardar(null);
+    registrarGuardadoParaSalir(hayCambiosSinGuardar ? () => guardarParaSalirRef.current() : null);
+    return () => {
+      setCambiosSinGuardar(null);
+      registrarGuardadoParaSalir(null);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hayCambiosSinGuardar]);
 
@@ -1353,6 +1360,12 @@ export default function HistoriaClinica({
     setRespuestasHistoriaClinica(patientId, conFecha);
     setBorrador(conFecha);
     setGuardando(false);
+  };
+
+  /** Lo que hace "Guardar y salir": guarda igual que el botón Guardar. */
+  guardarParaSalirRef.current = () => {
+    guardar();
+    return null;
   };
 
   /** Clic en el botón: guarda si hay algo pendiente y SIEMPRE dice qué pasó. */

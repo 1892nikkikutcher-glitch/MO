@@ -147,6 +147,7 @@ export default function NotasEvolucion({ patientId }: { patientId: string }) {
     setNotasEvolucionPaciente,
     acreditarAtencionEnCita,
     setCambiosSinGuardar,
+    registrarGuardadoParaSalir,
     vocabularioNotas,
     registrarPalabrasDeNota,
   } = usePatientData();
@@ -164,9 +165,15 @@ export default function NotasEvolucion({ patientId }: { patientId: string }) {
 
   // El botón "+ Agregar Nota" es lo único que guarda — si se escribe en los
   // campos PSOAP y se sale sin darle clic, antes se perdía en silencio.
+  // "Guardar y salir" del aviso: llama a la versión más reciente de guardarParaSalir (con lo escrito en ese momento).
+  const guardarParaSalirRef = useRef<() => string | null>(() => null);
   useEffect(() => {
     setCambiosSinGuardar(puedeAgregar ? "Tienes una nota de evolución sin guardar." : null);
-    return () => setCambiosSinGuardar(null);
+    registrarGuardadoParaSalir(puedeAgregar ? () => guardarParaSalirRef.current() : null);
+    return () => {
+      setCambiosSinGuardar(null);
+      registrarGuardadoParaSalir(null);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [puedeAgregar]);
 
@@ -196,6 +203,12 @@ export default function NotasEvolucion({ patientId }: { patientId: string }) {
       [nota.presentacion, nota.subjetivo, nota.objetivo, nota.analisis, nota.pronostico].join(" ")
     );
     setForm(emptyForm);
+  };
+
+  /** Lo que hace "Guardar y salir": agrega la nota igual que el botón "+ Agregar Nota". */
+  guardarParaSalirRef.current = () => {
+    handleAgregar();
+    return null;
   };
 
   const handleEliminar = (id: string) => {

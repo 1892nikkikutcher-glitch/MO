@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import HorarioPreferenteEditor from "@/components/HorarioPreferenteEditor";
 import { normalizarHorarioPreferente, type HorarioPreferente } from "@/lib/horarioPreferente";
 import { calcularEdadDetallada, formatEdad, type Patient } from "@/lib/patientData";
@@ -70,7 +70,7 @@ export default function DatosPaciente({
   /** Se llama cuando el expediente se eliminó (la pantalla debe salir de él). */
   onEliminado?: () => void;
 }) {
-  const { updatePatient, setCambiosSinGuardar, citas, puedeEliminar, eliminarPaciente } = usePatientData();
+  const { updatePatient, setCambiosSinGuardar, registrarGuardadoParaSalir, citas, puedeEliminar, eliminarPaciente } = usePatientData();
   const [eliminando, setEliminando] = useState(false);
 
   const eliminarExpediente = async () => {
@@ -136,9 +136,15 @@ export default function DatosPaciente({
     setTocado(true);
   };
 
+  // "Guardar y salir" del aviso: llama a la versión más reciente de guardarParaSalir (con lo capturado en ese momento).
+  const guardarParaSalirRef = useRef<() => string | null>(() => null);
   useEffect(() => {
     setCambiosSinGuardar(tocado ? "Datos del Paciente tiene cambios sin guardar." : null);
-    return () => setCambiosSinGuardar(null);
+    registrarGuardadoParaSalir(tocado ? () => guardarParaSalirRef.current() : null);
+    return () => {
+      setCambiosSinGuardar(null);
+      registrarGuardadoParaSalir(null);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tocado]);
 
@@ -252,6 +258,13 @@ export default function DatosPaciente({
     });
     setSaved(true);
     setTocado(false);
+  };
+
+  /** Lo que hace "Guardar y salir": guarda igual que el botón Guardar, o devuelve qué falta (y entonces no se sale). */
+  guardarParaSalirRef.current = () => {
+    if (!nombreCompleto.trim()) return "El nombre del paciente no puede quedar vacío.";
+    guardarCambios();
+    return null;
   };
 
   return (

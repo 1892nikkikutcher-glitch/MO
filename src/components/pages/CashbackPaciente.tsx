@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
-import { formatCurrency } from "@/lib/patientData";
+import { formatCurrencyEntero } from "@/lib/patientData";
 import { movimientosDePaciente } from "@/lib/cashback";
 import { mensajeSaldoWhatsApp } from "@/lib/cashbackTextos";
 import { FilaMovimientoCashback, TransferirCashbackDialog, fechaCorta } from "./CashbackComponentes";
@@ -42,24 +42,24 @@ export default function CashbackPaciente({ patientId, patientName }: { patientId
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-xl border border-edge/10 bg-inset p-4">
           <div className="text-[11px] uppercase tracking-wide text-ink/40">Disponible</div>
-          <div className="mt-1 text-xl font-bold text-success">{formatCurrency(saldo.disponible)}</div>
+          <div className="mt-1 text-xl font-bold text-success">{formatCurrencyEntero(saldo.disponible)}</div>
           <div className="mt-0.5 text-[11px] text-ink/50">
-            {saldo.porLiberar > 0 ? `+ ${formatCurrency(saldo.porLiberar)} que se libera mañana · ` : ""}Se usa como forma de pago: Cashback
+            {saldo.porLiberar > 0 ? `+ ${formatCurrencyEntero(saldo.porLiberar)} que se libera mañana · ` : ""}Se usa como forma de pago: Cashback
           </div>
         </div>
         <div className="rounded-xl border border-edge/10 bg-inset p-4">
           <div className="text-[11px] uppercase tracking-wide text-ink/40">Por aprobar</div>
-          <div className="mt-1 text-xl font-bold text-warning">{formatCurrency(saldo.porAprobar + saldo.enTransferencia)}</div>
+          <div className="mt-1 text-xl font-bold text-warning">{formatCurrencyEntero(saldo.porAprobar + saldo.enTransferencia)}</div>
           <div className="mt-0.5 text-[11px] text-ink/50">Ganado o transferido, esperando tu decisión</div>
         </div>
         <div className="rounded-xl border border-edge/10 bg-inset p-4">
           <div className="text-[11px] uppercase tracking-wide text-ink/40">Próximo a vencer</div>
-          <div className="mt-1 text-xl font-bold text-ink">{saldo.proximoAVencer ? formatCurrency(saldo.proximoAVencer.monto) : "—"}</div>
+          <div className="mt-1 text-xl font-bold text-ink">{saldo.proximoAVencer ? formatCurrencyEntero(saldo.proximoAVencer.monto) : "—"}</div>
           <div className="mt-0.5 text-[11px] text-ink/50">{saldo.proximoAVencer ? `El ${fechaCorta(saldo.proximoAVencer.fecha)}` : cashbackConfig.vigenciaMeses > 0 ? "Nada por vencer" : "Sin vigencia"}</div>
         </div>
         <div className="rounded-xl border border-edge/10 bg-inset p-4">
           <div className="text-[11px] uppercase tracking-wide text-ink/40">Vencido</div>
-          <div className="mt-1 text-xl font-bold text-ink/60">{formatCurrency(saldo.vencido)}</div>
+          <div className="mt-1 text-xl font-bold text-ink/60">{formatCurrencyEntero(saldo.vencido)}</div>
           <div className="mt-0.5 text-[11px] text-ink/50">Ya no se puede usar</div>
         </div>
       </div>
