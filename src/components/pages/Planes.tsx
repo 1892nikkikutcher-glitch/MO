@@ -12,6 +12,7 @@ import {
   tieneCortesia,
   type PlanId,
 } from "@/lib/patientData";
+import { anioGratisVigente, diasRestantesAnioGratis } from "@/lib/anioGratis";
 
 /** Fecha LOCAL en formato YYYY-MM-DD — nunca `.toISOString()`, que da la
  * fecha en UTC y podía correr el inicio de la prueba unas horas respecto a
@@ -24,6 +25,8 @@ function hoyLocalIso(): string {
 export default function Planes() {
   const { suscripcion, setSuscripcion, clinicUid, userEmail, clinicInfo } = usePatientData();
   const conCortesia = tieneCortesia(clinicInfo);
+  const conAnioGratis = !conCortesia && anioGratisVigente(clinicInfo);
+  const diasAnioGratis = diasRestantesAnioGratis(clinicInfo) ?? 0;
   const diasRestantes = diasRestantesDePrueba(suscripcion.pruebaIniciadaEl, INICIO_DEL_COBRO);
   const pruebaVencida = calcularPruebaVencida(suscripcion, INICIO_DEL_COBRO);
   const [cargando, setCargando] = useState<PlanId | null>(null);
@@ -75,7 +78,18 @@ export default function Planes() {
         </div>
       )}
 
-      {suscripcion.planActivo === "prueba" && !conCortesia && (
+      {conAnioGratis && (
+        <div className="rounded-2xl border border-success/30 bg-success/10 p-4 text-sm text-success">
+          🎁 Tu consultorio tiene el año gratis: te {diasAnioGratis === 1 ? "queda" : "quedan"} {diasAnioGratis}{" "}
+          {diasAnioGratis === 1 ? "día" : "días"} sin pagar
+          {clinicInfo?.anioGratisHasta ? ` (hasta el ${clinicInfo.anioGratisHasta.split("-").reverse().join("/")})` : ""}.
+          {clinicInfo?.fundador ? " Eres consultorio fundador. " : " "}
+          Antes de que termine te avisamos aquí para que elijas tu plan con calma. Mientras tanto, cada colega que invites y registre su primer paciente
+          les suma 30 días gratis a los dos.
+        </div>
+      )}
+
+      {suscripcion.planActivo === "prueba" && !conCortesia && !conAnioGratis && (
         <div
           className={`rounded-2xl border p-4 text-sm ${
             pruebaVencida

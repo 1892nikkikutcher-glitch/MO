@@ -628,6 +628,20 @@ export type ClinicInfo = {
   /** Fecha ISO (YYYY-MM-DD) en que se otorgó la cortesía y, opcional, el motivo (informativo, solo para el administrador). */
   cortesiaDesde?: string;
   cortesiaNota?: string;
+  /** Campaña "Año gratis" (ver anioGratis.ts y planesConfig.ts): la clínica usa MO sin pagar hasta esta fecha
+   * (AAAA-MM-DD, inclusive). Solo el servidor la escribe (rutas /api/cuenta/*); firestore.rules la protege. */
+  anioGratisHasta?: string;
+  anioGratisDesde?: string;
+  /** Clínica de los primeros lugares de la campaña (para honrarle el precio de fundador al terminar el año). */
+  fundador?: boolean;
+  /** Referidos entre doctores. `codigoReferido` es el código de esta clínica para invitar; `referidoPor` es la
+   * clínica que la invitó; `referidoActivado` pasa a true cuando registra su primer paciente y ambas ganan días. */
+  codigoReferido?: string;
+  referidoPor?: string;
+  referidoActivado?: boolean;
+  /** Días gratis ganados por invitar a colegas (con tope) y cuántos invitados ya se activaron. */
+  diasGanadosReferidos?: number;
+  referidosActivados?: number;
 };
 
 /** true si la clínica tiene acceso de cortesía vigente (lo otorgado desde el Panel de administrador). */
@@ -676,6 +690,7 @@ export const categoriaSugerenciaOptions = [
   "problema",
   "nueva_funcion",
   "facturacion",
+  "instalacion",
   "otro",
 ] as const;
 export type CategoriaSugerencia = (typeof categoriaSugerenciaOptions)[number];

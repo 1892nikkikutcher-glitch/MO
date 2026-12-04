@@ -12,6 +12,9 @@ import { auth } from "@/lib/firebase";
 import Dashboard from "@/components/Dashboard";
 import AvisoCorreoSugerido from "@/components/AvisoCorreoSugerido";
 import { sugerirCorreo } from "@/lib/correoSugerencia";
+import { CAMPANA_ANIO_GRATIS, REFERIDOS } from "@/lib/planesConfig";
+import { normalizarCodigoReferido } from "@/lib/anioGratis";
+import { CLAVE_CODIGO_REFERIDO } from "@/components/GestorAnioGratis";
 
 type View = "login" | "register" | "forgot";
 
@@ -27,6 +30,37 @@ export default function Home() {
   const [success, setSuccess] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
+  // Campaña "Año gratis": lugares que quedan (null = aún no se sabe o no se pudo consultar: no se muestra nada).
+  const [lugares, setLugares] = useState<number | null>(null);
+  const [llegoPorInvitacion, setLlegoPorInvitacion] = useState(false);
+
+  useEffect(() => {
+    // Quien llega por la liga de un colega (?ref=CODIGO) abre directo el registro, y el código se guarda
+    // para aplicarlo cuando su cuenta ya exista (ver GestorAnioGratis).
+    try {
+      const codigo = normalizarCodigoReferido(new URLSearchParams(window.location.search).get("ref"));
+      if (codigo) {
+        localStorage.setItem(CLAVE_CODIGO_REFERIDO, codigo);
+        setLlegoPorInvitacion(true);
+        setView("register");
+      } else if (localStorage.getItem(CLAVE_CODIGO_REFERIDO)) {
+        setLlegoPorInvitacion(true);
+      }
+    } catch {
+      // sin almacenamiento o sin URL: se entra normal
+    }
+    if (!CAMPANA_ANIO_GRATIS.activa) return;
+    let cancelado = false;
+    fetch("/api/fundadores")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelado && d && typeof d.restantes === "number") setLugares(d.restantes);
+      })
+      .catch(() => {});
+    return () => {
+      cancelado = true;
+    };
+  }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (u) => {
@@ -187,6 +221,20 @@ export default function Home() {
             >
               Registrarse
             </button>
+          </div>
+        )}
+
+        {CAMPANA_ANIO_GRATIS.activa && lugares !== null && lugares > 0 && view !== "forgot" && (
+          <div className="mb-4 rounded-lg border border-success/30 bg-success/10 px-3 py-2.5 text-xs text-ink/80">
+            <p className="font-semibold text-success">🎁 Año gratis para los primeros {CAMPANA_ANIO_GRATIS.cupo} consultorios</p>
+            <p className="mt-0.5">
+              Quedan <strong>{lugares}</strong> {lugares === 1 ? "lugar" : "lugares"}. Regístrate y usa MO 12 meses sin pagar.
+            </p>
+            {llegoPorInvitacion && (
+              <p className="mt-1 text-ink/60">
+                Te invitó un colega: cuando registres tu primer paciente, los dos ganan {REFERIDOS.diasParaElInvitado} días más.
+              </p>
+            )}
           </div>
         )}
 

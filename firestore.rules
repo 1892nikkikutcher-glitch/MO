@@ -153,12 +153,21 @@ service cloud.firestore {
     match /clinics/{clinicId} {
       allow read: if isActiveMember(clinicId) || isLinkedPatient(clinicId)
         || (signedIn() && resource.data.ownerId == request.auth.uid);
-      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
+      // Campos de acceso sin pagar y de referidos: solo los escribe el servidor (Admin SDK, que ignora estas
+      // reglas). Ni al crear la clínica ni al editarla se pueden poner desde el navegador.
+      function camposSoloServidor() {
+        return ['cortesia', 'cortesiaDesde', 'cortesiaNota',
+                'anioGratisHasta', 'anioGratisDesde', 'fundador',
+                'codigoReferido', 'referidoPor', 'referidoActivado', 'diasGanadosReferidos', 'referidosActivados'];
+      }
+      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid
+        && !request.resource.data.keys().hasAny(camposSoloServidor());
       // La cortesía (acceso sin pagar) solo la otorga el Panel de administrador (Admin SDK, que
       // ignora estas reglas): ni el dueño ni un admin de la clínica pueden dársela a sí mismos.
+      // Lo mismo el año gratis y los referidos: los otorga el servidor (rutas /api/cuenta/*).
       allow update: if (isClinicAdmin(clinicId)
         || (signedIn() && resource.data.ownerId == request.auth.uid))
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['cortesia', 'cortesiaDesde', 'cortesiaNota']);
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(camposSoloServidor());
       allow delete: if isClinicAdmin(clinicId)
         || (signedIn() && resource.data.ownerId == request.auth.uid);
     }
@@ -733,6 +742,9 @@ service cloud.firestore {
     match /migracionesExpediente/{id} {
       allow read, write: if false; // solo /api/admin/* — mismo criterio que sugerenciasPlataforma
     }
+
+    // plataforma/fundadores (contador del Año gratis) y referidos/{clinicaInvitada} (quién invitó a quién): solo
+    // servidor, vía /api/fundadores y /api/cuenta/*. Caen en el bloqueo general de abajo a propósito.
 
     match /{document=**} {
       allow read, write: if false;

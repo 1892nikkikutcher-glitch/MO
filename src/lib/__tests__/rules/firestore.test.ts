@@ -275,3 +275,46 @@ describe("clinics — la cortesía solo la otorga el Panel de administrador", ()
     await assertSucceeds(setDoc(doc(dueno, `clinics/${UID_DUENO}`), { nombre: "Otro", cortesia: true }, { merge: true }));
   });
 });
+
+describe("clinics — año gratis y referidos solo los escribe el servidor", () => {
+  const UID_DUENO = "uidDuenoAnioGratis";
+  async function sembrarClinica(extra: Record<string, unknown> = {}) {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `clinics/${UID_DUENO}`), { ownerId: UID_DUENO, nombre: "Consultorio", ...extra });
+    });
+  }
+
+  it("el dueño no puede darse a sí mismo el año gratis, ni el sello de fundador", async () => {
+    await sembrarClinica();
+    const dueno = testEnv.authenticatedContext(UID_DUENO).firestore();
+    await assertFails(setDoc(doc(dueno, `clinics/${UID_DUENO}`), { anioGratisHasta: "2099-01-01" }, { merge: true }));
+    await assertFails(setDoc(doc(dueno, `clinics/${UID_DUENO}`), { fundador: true }, { merge: true }));
+  });
+
+  it("tampoco puede inventarse un código de referido, un referido activado ni días ganados", async () => {
+    await sembrarClinica();
+    const dueno = testEnv.authenticatedContext(UID_DUENO).firestore();
+    await assertFails(setDoc(doc(dueno, `clinics/${UID_DUENO}`), { codigoReferido: "ABC234" }, { merge: true }));
+    await assertFails(setDoc(doc(dueno, `clinics/${UID_DUENO}`), { referidoPor: "otra" }, { merge: true }));
+    await assertFails(setDoc(doc(dueno, `clinics/${UID_DUENO}`), { diasGanadosReferidos: 999 }, { merge: true }));
+    await assertFails(setDoc(doc(dueno, `clinics/${UID_DUENO}`), { referidoActivado: true }, { merge: true }));
+  });
+
+  it("no puede crear su clínica ya con el año gratis puesto", async () => {
+    const nuevo = testEnv.authenticatedContext("uidNuevoConTrampa").firestore();
+    await assertFails(setDoc(doc(nuevo, "clinics/uidNuevoConTrampa"), { ownerId: "uidNuevoConTrampa", nombre: "", anioGratisHasta: "2099-01-01" }));
+    await assertSucceeds(setDoc(doc(nuevo, "clinics/uidNuevoConTrampa"), { ownerId: "uidNuevoConTrampa", nombre: "", creadoEl: "2026-12-04" }));
+  });
+
+  it("guardar la clínica con el año gratis tal cual está (sin cambiarlo) sí se permite", async () => {
+    await sembrarClinica({ anioGratisHasta: "2027-12-04", fundador: true });
+    const dueno = testEnv.authenticatedContext(UID_DUENO).firestore();
+    await assertSucceeds(setDoc(doc(dueno, `clinics/${UID_DUENO}`), { nombre: "Otro", anioGratisHasta: "2027-12-04" }, { merge: true }));
+  });
+
+  it("el contador de lugares y los referidos no se leen ni se escriben desde el navegador", async () => {
+    const dueno = testEnv.authenticatedContext(UID_DUENO).firestore();
+    await assertFails(setDoc(doc(dueno, "plataforma/fundadores"), { tomados: 0 }));
+    await assertFails(setDoc(doc(dueno, `referidos/${UID_DUENO}`), { estado: "activado" }));
+  });
+});

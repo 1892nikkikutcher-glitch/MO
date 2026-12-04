@@ -27,6 +27,11 @@ type ClinicaResumen = {
   cortesia: boolean;
   cortesiaDesde: string | null;
   cortesiaNota: string;
+  /** Campaña "Año gratis": vigente hoy, hasta cuándo, si es fundador y cuántos colegas invitados ya se activaron. */
+  anioGratis: boolean;
+  anioGratisHasta: string | null;
+  fundador: boolean;
+  referidosActivados: number;
 };
 
 type SugerenciaResumen = {
@@ -74,6 +79,9 @@ type Resumen = {
   pruebasActivas: number;
   pruebasVencidas: number;
   cortesias: number;
+  aniosGratisVigentes: number;
+  referidosActivados: number;
+  cupoFundadores: { activa: boolean; cupo: number; tomados: number; restantes: number };
   cancelaciones: number;
   churnMensual: number | null;
   clinicas: ClinicaResumen[];
@@ -89,6 +97,7 @@ const categoriaLabel: Record<CategoriaSugerencia, string> = {
   problema: "Problema",
   nueva_funcion: "Nueva función",
   facturacion: "Facturación",
+  instalacion: "Instalación asistida",
   otro: "Otro",
 };
 
@@ -794,6 +803,11 @@ export default function PanelAdministrador() {
           sub={resumen.pruebasVencidas > 0 ? "Ya deberían ver la pantalla de bloqueo" : undefined}
         />
         <MetricCard label="Cortesías" value={String(resumen.cortesias)} sub="Usan MO sin pagar ni prueba" />
+        <MetricCard
+          label="Año gratis"
+          value={`${resumen.cupoFundadores.tomados} de ${resumen.cupoFundadores.cupo}`}
+          sub={`${resumen.cupoFundadores.activa ? `Quedan ${resumen.cupoFundadores.restantes} lugares` : "Campaña cerrada"} · ${resumen.aniosGratisVigentes} vigentes · ${resumen.referidosActivados} invitaciones activadas`}
+        />
         <MetricCard label="Cancelaciones" value={String(resumen.cancelaciones)} />
         <MetricCard
           label="Churn mensual"
@@ -857,6 +871,13 @@ export default function PanelAdministrador() {
                   {c.cortesia ? (
                     <span title={c.cortesiaNota || "Acceso de cortesía"} className="rounded-full bg-accent/15 px-2 py-0.5 text-xs font-semibold text-accent">
                       Cortesía
+                    </span>
+                  ) : c.anioGratis ? (
+                    <span
+                      title={`Año gratis hasta ${c.anioGratisHasta ?? ""}${c.fundador ? " · Fundador" : ""}${c.referidosActivados > 0 ? ` · ${c.referidosActivados} invitados activos` : ""}`}
+                      className="rounded-full bg-success/10 px-2 py-0.5 text-xs font-semibold text-success"
+                    >
+                      Año gratis
                     </span>
                   ) : c.planActivo !== "prueba" ? (
                     <span className="text-ink/30">—</span>

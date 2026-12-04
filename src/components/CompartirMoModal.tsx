@@ -8,6 +8,11 @@ import {
   TITULO_COMPARTIR_MO,
   urlCompartir,
 } from "@/lib/compartirMo";
+import { auth } from "@/lib/firebase";
+import { enlaceDeReferido } from "@/lib/anioGratis";
+import { REFERIDOS } from "@/lib/planesConfig";
+
+type MiReferido = { codigo: string; activados: number; pendientes: number; diasGanados: number; topeDias: number };
 
 export function CompartirIcon() {
   return (
@@ -49,11 +54,35 @@ export default function CompartirMoModal({ onClose }: { onClose: () => void }) {
   const [enlace, setEnlace] = useState("");
   const [copiado, setCopiado] = useState<"enlace" | "mensaje" | "error" | null>(null);
   const [puedeCompartirNativo, setPuedeCompartirNativo] = useState(false);
+  const [referido, setReferido] = useState<MiReferido | null>(null);
 
   // El enlace se arma al abrir (no en el servidor) porque depende del dominio desde el que se está usando MO.
   useEffect(() => {
     setEnlace(enlaceParaCompartir(window.location.origin));
     setPuedeCompartirNativo(typeof navigator.share === "function");
+  }, []);
+
+  // Con el código de referido de tu consultorio el enlace queda marcado como tuyo: así sabemos a quién premiar.
+  // Si no se puede consultar (sin red, aún sin consultorio), se comparte el enlace normal de siempre.
+  useEffect(() => {
+    let cancelado = false;
+    (async () => {
+      try {
+        const token = await auth.currentUser?.getIdToken();
+        if (!token) return;
+        const res = await fetch("/api/cuenta/mi-referido", { headers: { Authorization: `Bearer ${token}` } });
+        if (!res.ok) return;
+        const datos = (await res.json()) as MiReferido;
+        if (cancelado || !datos.codigo) return;
+        setReferido(datos);
+        setEnlace(enlaceDeReferido(window.location.origin, datos.codigo));
+      } catch {
+        // se queda el enlace normal
+      }
+    })();
+    return () => {
+      cancelado = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -87,6 +116,20 @@ export default function CompartirMoModal({ onClose }: { onClose: () => void }) {
         <p className="mt-1 text-xs text-ink/50">
           Recomiéndale MO a un colega o publícalo en tus redes. El enlace lleva a la página de entrada de MO.
         </p>
+
+        {referido && (
+          <div className="mt-3 rounded-xl border border-success/30 bg-success/10 p-3 text-xs text-ink/80">
+            <p className="font-semibold text-success">
+              🎁 Cuando tu colega registre su primer paciente, los dos ganan {REFERIDOS.diasParaQuienInvita} días gratis.
+            </p>
+            <p className="mt-1 text-ink/60">
+              Tu código: <strong className="tracking-widest text-ink">{referido.codigo}</strong> · Colegas activos:{" "}
+              <strong>{referido.activados}</strong>
+              {referido.pendientes > 0 ? ` · Esperando su primer paciente: ${referido.pendientes}` : ""} · Días ganados:{" "}
+              <strong>{referido.diasGanados}</strong> de {referido.topeDias}
+            </p>
+          </div>
+        )}
 
         <div className="mt-4 flex items-center gap-2 rounded-lg border border-edge/15 bg-surface p-1.5 pl-3">
           <span className="min-w-0 flex-1 truncate text-sm text-ink/80" title={enlace}>

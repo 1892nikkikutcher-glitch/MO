@@ -10,6 +10,8 @@ import { ladoOpuesto } from "@/lib/ladoNavegacion";
 import { auth } from "@/lib/firebase";
 import BottomNav, { navItems } from "./BottomNav";
 import { categoriaSugerenciaOptions, diasRestantesDePrueba, DURACION_PRUEBA_DIAS, pruebaVencida, tieneCortesia, type CategoriaSugerencia } from "@/lib/patientData";
+import { anioGratisVigente, diasRestantesAnioGratis, tieneAccesoSinPagar } from "@/lib/anioGratis";
+import GestorAnioGratis from "@/components/GestorAnioGratis";
 import { INICIO_DEL_COBRO, MO_ES_GRATIS } from "@/lib/planesConfig";
 import Inicio from "./pages/Inicio";
 import Pacientes from "./pages/Pacientes";
@@ -166,6 +168,7 @@ const categoriaSugerenciaLabel: Record<CategoriaSugerencia, string> = {
   problema: "Problema",
   nueva_funcion: "Nueva función",
   facturacion: "Facturación",
+  instalacion: "Instalación asistida",
   otro: "Otro",
 };
 
@@ -835,7 +838,7 @@ function DashboardBody({
   // un admin.
   // MO es gratis por ahora (ver planesConfig.ts): la prueba vencida no bloquea a nadie.
   // Una clínica con cortesía (la otorga el Panel de administrador) se salta la prueba: nunca ve esta pantalla.
-  if (!MO_ES_GRATIS && !esAdmin && !tieneCortesia(clinicInfo) && activePage !== "planes" && pruebaVencida(suscripcion, INICIO_DEL_COBRO)) {
+  if (!MO_ES_GRATIS && !esAdmin && !tieneAccesoSinPagar(clinicInfo) && activePage !== "planes" && pruebaVencida(suscripcion, INICIO_DEL_COBRO)) {
     return <PruebaVencida onVerPlanes={() => setActivePage("planes")} onLogout={onLogout} />;
   }
 
@@ -964,7 +967,27 @@ function DashboardBody({
         </header>
 
         <div className={`px-3 py-6 sm:px-6 sm:py-8 ${ladoNav === "izquierda" ? "lg:pl-28" : "lg:pr-28"}`}>
-          {!MO_ES_GRATIS && !esAdmin && !tieneCortesia(clinicInfo) && miRol === "admin" && suscripcion.planActivo === "prueba" && activePage !== "planes" && (
+          {!MO_ES_GRATIS && !esAdmin && !tieneCortesia(clinicInfo) && miRol === "admin" && suscripcion.planActivo === "prueba" && activePage !== "planes" && anioGratisVigente(clinicInfo) && (
+            <div
+              className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-sm print:hidden ${
+                (diasRestantesAnioGratis(clinicInfo) ?? 0) <= 30 ? "border-warning/40 bg-warning/10 text-warning" : "border-success/30 bg-success/10 text-ink/80"
+              }`}
+            >
+              <span>
+                🎁 Año gratis: te {diasRestantesAnioGratis(clinicInfo) === 1 ? "queda" : "quedan"}{" "}
+                <strong>{Math.max(0, diasRestantesAnioGratis(clinicInfo) ?? 0)}</strong>{" "}
+                {diasRestantesAnioGratis(clinicInfo) === 1 ? "día" : "días"} sin pagar.{" "}
+                {(diasRestantesAnioGratis(clinicInfo) ?? 0) > 30 ? "Invita a un colega y ganan 30 días más cada uno." : "Elige tu plan para no perder el acceso."}
+              </span>
+              <button
+                onClick={() => ((diasRestantesAnioGratis(clinicInfo) ?? 0) > 30 ? setMostrarCompartir(true) : irAPagina("planes"))}
+                className="rounded-lg border border-accent/50 bg-accent/15 px-3 py-1 text-xs font-semibold text-accent hover:bg-accent/25"
+              >
+                {(diasRestantesAnioGratis(clinicInfo) ?? 0) > 30 ? "Invitar colegas" : "Ver planes"}
+              </button>
+            </div>
+          )}
+          {!MO_ES_GRATIS && !esAdmin && !tieneAccesoSinPagar(clinicInfo) && miRol === "admin" && suscripcion.planActivo === "prueba" && activePage !== "planes" && (
             <div
               className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-sm print:hidden ${
                 diasRestantesDePrueba(suscripcion.pruebaIniciadaEl, INICIO_DEL_COBRO) <= 3 ? "border-warning/40 bg-warning/10 text-warning" : "border-accent/30 bg-accent/10 text-ink/80"
@@ -1180,6 +1203,7 @@ export default function Dashboard({
     <PatientDataProvider uid={uid} userEmail={userEmail} onIrAPagina={setActivePage} onLogout={onLogout}>
       <MoConectaProvider uid={uid}>
         <IndicadorSinConexion />
+        <GestorAnioGratis />
         <AvisoConfidencialidad onListo={() => setAvisoListo(true)} />
         <TutorialInicio uid={uid} avisoListo={avisoListo} onIr={irDesdeTutorial} />
         <GuiaPrimerPaciente uid={uid} avisoListo={avisoListo} paginaActiva={activePage} />

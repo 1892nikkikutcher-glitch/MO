@@ -21,6 +21,7 @@ import { primerosPendientes } from "@/lib/primerosPendientes";
 import { ajustePendiente, type ConfigAjustePrecios } from "@/lib/ajustePreciosInflacion";
 import { EVENTO_INICIAR_GUIA } from "@/components/GuiaPrimerPaciente";
 import LaboratoriosPendientesPanel from "./LaboratoriosPendientesPanel";
+import SolicitarInstalacionModal, { claveInstalacionSolicitada } from "@/components/SolicitarInstalacionModal";
 
 // Los pacientes y las citas llegan por suscripción: antes de este tiempo "no hay pacientes" puede ser solo "no ha cargado".
 const ESPERA_DATOS_MS = 2500;
@@ -96,6 +97,7 @@ export default function AttentionAlerts({ rango }: { rango: RangoPeriodo }) {
     pendingInvite,
     abrirNuevaCitaDesdeInicio,
     leerConfigAjustePrecios,
+    clinicUid,
   } = usePatientData();
   const [configAjustePrecios, setConfigAjustePrecios] = useState<ConfigAjustePrecios>({});
   useEffect(() => {
@@ -110,6 +112,17 @@ export default function AttentionAlerts({ rango }: { rango: RangoPeriodo }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [miRol]);
   const [mostrarLaboratorios, setMostrarLaboratorios] = useState(false);
+  const [mostrarInstalacion, setMostrarInstalacion] = useState(false);
+  // Quien ya pidió la instalación asistida (en este navegador) deja de ver la oferta.
+  const [instalacionPedida, setInstalacionPedida] = useState(true);
+  useEffect(() => {
+    if (!clinicUid) return;
+    try {
+      setInstalacionPedida(!!localStorage.getItem(claveInstalacionSolicitada(clinicUid)));
+    } catch {
+      setInstalacionPedida(false);
+    }
+  }, [clinicUid, mostrarInstalacion]);
   const [datosListos, setDatosListos] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setDatosListos(true), ESPERA_DATOS_MS);
@@ -231,6 +244,18 @@ export default function AttentionAlerts({ rango }: { rango: RangoPeriodo }) {
         onClick: accionPendiente[p.accion],
       });
     }
+  }
+
+  // Consultorio que apenas empieza (pocos pacientes): se le ofrece que MO se lo deje listo.
+  if (datosListos && miRol === "admin" && !pendingInvite && !instalacionPedida && patients.length < 5) {
+    alertas.push({
+      key: "instalacion-asistida",
+      emoji: "🚀",
+      texto: "¿Quieres que te dejemos MO listo en 15 minutos? Importamos tus pacientes y revisamos tu agenda, sin costo",
+      prioridad: "media",
+      categoria: "configuracion",
+      onClick: () => setMostrarInstalacion(true),
+    });
   }
 
   // La red de MO Conecta solo funciona si los colegas se pueden encontrar en el directorio.
@@ -562,6 +587,14 @@ export default function AttentionAlerts({ rango }: { rango: RangoPeriodo }) {
       )}
 
       {mostrarLaboratorios && <LaboratoriosPendientesPanel onClose={() => setMostrarLaboratorios(false)} />}
+      {mostrarInstalacion && clinicUid && (
+        <SolicitarInstalacionModal
+          clinicUid={clinicUid}
+          nombreInicial={clinicInfo?.administradorNombre}
+          telefonoInicial={clinicInfo?.telefono}
+          onClose={() => setMostrarInstalacion(false)}
+        />
+      )}
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { dbAdmin, authAdmin } from "@/lib/firebaseAdmin";
 import { verificarAdmin } from "@/lib/adminAuth";
+import { anioGratisVigente, tieneAccesoSinPagar } from "@/lib/anioGratis";
+import { estadoCupo, hoyMexico } from "@/lib/anioGratisServer";
 import {
   planesDisponibles,
   diasRestantesDePrueba,
@@ -118,6 +120,8 @@ export async function GET(req: NextRequest) {
       const estadoSuscripcion = suscripcion.estadoSuscripcion ?? "prueba";
       const plan = planesDisponibles.find((p) => p.id === planActivo);
       const cortesia = tieneCortesia(c);
+      const hoyMx = hoyMexico();
+      const conAnioGratis = !cortesia && anioGratisVigente(c, hoyMx);
       // Una cortesía no es un cliente que paga: aunque su suscripción diga "activa", no suma al MRR.
       const mrr = estadoSuscripcion === "activa" && !cortesia ? plan?.precioMensualAprox ?? 0 : 0;
       const pruebaIniciadaEl = suscripcion.pruebaIniciadaEl ?? "";
@@ -141,7 +145,12 @@ export async function GET(req: NextRequest) {
         // ya pagado nunca se marca vencido sin importar cuánto tiempo pasó.
         diasRestantesPrueba: planActivo === "prueba" ? diasRestantesDePrueba(pruebaIniciadaEl, INICIO_DEL_COBRO) : null,
         // Con cortesía la prueba no aplica: nunca se marca vencida (el Dashboard tampoco la bloquea).
-        pruebaVencida: !cortesia && calcularPruebaVencida({ planActivo, pruebaIniciadaEl }, INICIO_DEL_COBRO),
+        pruebaVencida: !tieneAccesoSinPagar(c, hoyMx) && calcularPruebaVencida({ planActivo, pruebaIniciadaEl }, INICIO_DEL_COBRO),
+        // Año gratis (campaña) y referidos: se muestran aparte de la cortesía.
+        anioGratis: conAnioGratis,
+        anioGratisHasta: c.anioGratisHasta ?? null,
+        fundador: c.fundador === true,
+        referidosActivados: c.referidosActivados ?? 0,
         cortesia,
         cortesiaDesde: c.cortesiaDesde ?? null,
         cortesiaNota: c.cortesiaNota ?? "",
@@ -164,7 +173,10 @@ export async function GET(req: NextRequest) {
 
   const mesActualISO = new Date().toISOString().slice(0, 7); // YYYY-MM
   const nuevasDelMes = clinicas.filter((c) => c.creadoEl?.startsWith(mesActualISO)).length;
-  const pruebasActivas = clinicas.filter((c) => c.estadoSuscripcion === "prueba" && !c.cortesia).length;
+  const pruebasActivas = clinicas.filter((c) => c.estadoSuscripcion === "prueba" && !c.cortesia && !c.anioGratis).length;
+  const aniosGratisVigentes = clinicas.filter((c) => c.anioGratis).length;
+  const referidosActivadosTotal = clinicas.reduce((suma, c) => suma + c.referidosActivados, 0);
+  const cupoFundadores = await estadoCupo();
   const pruebasVencidas = clinicas.filter((c) => c.pruebaVencida).length;
   const cancelaciones = clinicas.filter((c) => c.estadoSuscripcion === "cancelada").length;
 
@@ -185,6 +197,9 @@ export async function GET(req: NextRequest) {
     pruebasActivas,
     pruebasVencidas,
     cortesias,
+    aniosGratisVigentes,
+    referidosActivados: referidosActivadosTotal,
+    cupoFundadores,
     cancelaciones,
     // Requiere una foto histórica mensual (ej. un job programado que guarde
     // "suscripciones activas" cada fin de mes) que todavía no existe — se

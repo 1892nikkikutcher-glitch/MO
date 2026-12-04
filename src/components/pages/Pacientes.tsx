@@ -6,6 +6,7 @@ import Expediente from "./Expediente";
 import FusionarExpedientesDialog from "./FusionarExpedientesDialog";
 import { textoConfirmarEliminarExpediente } from "@/lib/eliminarExpediente";
 import { usePatientData } from "@/context/PatientDataContext";
+import SolicitarInstalacionModal from "@/components/SolicitarInstalacionModal";
 import { coincidePaciente, formatEdad, type Patient } from "@/lib/patientData";
 import { exportarCsv } from "@/lib/exportCsv";
 import { parseArchivoPacientes, type RegistroImportado } from "@/lib/importPacientes";
@@ -153,6 +154,8 @@ function ImportarPacientesDialog({
   const [importando, setImportando] = useState(false);
   const [progreso, setProgreso] = useState(0);
   const [terminado, setTerminado] = useState(false);
+  const [pidiendoAyuda, setPidiendoAyuda] = useState(false);
+  const { clinicUid, clinicInfo } = usePatientData();
 
   const handleArchivo = async (file: File) => {
     setError("");
@@ -210,6 +213,15 @@ function ImportarPacientesDialog({
               de nacimiento y correo; todo lo demás se guarda como nota en el expediente. Revisa la
               vista previa antes de confirmar.
             </p>
+            {clinicUid && (
+              <p className="mb-4 text-xs text-ink/50">
+                ¿Prefieres que lo hagamos por ti?{" "}
+                <button type="button" onClick={() => setPidiendoAyuda(true)} className="font-semibold text-accent underline-offset-2 hover:underline">
+                  Pide la instalación asistida
+                </button>{" "}
+                y te dejamos tus pacientes cargados.
+              </p>
+            )}
 
             <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-edge/20 p-6 text-center text-sm text-ink/50 hover:border-accent/40 hover:text-ink">
               {nombreArchivo || "Selecciona tu archivo de Excel"}
@@ -272,6 +284,14 @@ function ImportarPacientesDialog({
           </>
         )}
       </div>
+      {pidiendoAyuda && clinicUid && (
+        <SolicitarInstalacionModal
+          clinicUid={clinicUid}
+          nombreInicial={clinicInfo?.administradorNombre}
+          telefonoInicial={clinicInfo?.telefono}
+          onClose={() => setPidiendoAyuda(false)}
+        />
+      )}
     </div>
   );
 }

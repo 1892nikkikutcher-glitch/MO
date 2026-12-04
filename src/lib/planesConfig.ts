@@ -7,3 +7,27 @@ export const MO_ES_GRATIS = false;
 /** Primer día en que MO empezó a cobrarse (AAAA-MM-DD). Las clínicas que ya estaban usando MO cuando era gratis
  * no amanecen bloqueadas: su prueba de 14 días cuenta desde este día. Una clínica nueva cuenta desde que se registra. */
 export const INICIO_DEL_COBRO = "2026-10-27";
+
+/** Campaña "Año gratis para los primeros consultorios".
+ *
+ * - `activa`: en `false` se cierra la campaña (nadie más reclama lugar; quien ya lo tiene lo conserva).
+ * - `cupo`: cuántos consultorios pueden reclamar el año gratis. Lo cuenta el servidor (plataforma/fundadores).
+ * - `dias`: duración del beneficio, contada desde el día en que se reclama.
+ *
+ * Cambiar estos valores no toca a quien ya reclamó: su fecha de término ya quedó guardada. */
+export const CAMPANA_ANIO_GRATIS = {
+  // Apagada hasta confirmar el cupo y publicar las reglas de Firestore (ver firestore.rules > clinics).
+  activa: false,
+  cupo: 300,
+  dias: 365,
+} as const;
+
+/** Referidos entre doctores: cuando un colega invitado registra su primer paciente, a quien lo invitó y al
+ * invitado se les suman estos días gratis. `TOPE_DIAS_POR_REFERIDOS` limita lo que puede ganar una sola clínica. */
+export const REFERIDOS = {
+  diasParaQuienInvita: 30,
+  diasParaElInvitado: 30,
+  topeDiasPorReferidos: 360,
+  /** Un código solo se puede aplicar en una clínica recién creada (días desde su registro). */
+  ventanaParaAplicarCodigoDias: 7,
+} as const;
