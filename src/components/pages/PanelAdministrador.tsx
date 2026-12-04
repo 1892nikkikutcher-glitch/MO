@@ -142,6 +142,107 @@ async function llamarApi(path: string, options: RequestInit = {}) {
   return data;
 }
 
+/** Aviso del año gratis a los consultorios que ya existían: primero se ve a quién y con qué texto; el envío real
+ * solo ocurre al confirmar. Cada consultorio recibe el aviso una sola vez. */
+function AvisoAnioGratisExistentes() {
+  const [vista, setVista] = useState<{
+    configurado: boolean;
+    campanaActiva: boolean;
+    destinatarios: { nombre: string; correo: string }[];
+    ejemplo: { asunto: string; texto: string };
+  } | null>(null);
+  const [cargando, setCargando] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [resultado, setResultado] = useState("");
+  const [error, setError] = useState("");
+
+  const revisar = async () => {
+    setCargando(true);
+    setError("");
+    setResultado("");
+    try {
+      setVista(await llamarApi("/api/admin/aviso-anio-gratis"));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo cargar la vista previa.");
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  const enviar = async () => {
+    if (!vista) return;
+    if (!window.confirm(`Se enviará un correo a ${vista.destinatarios.length} consultorio(s). Cada uno lo recibe una sola vez. ¿Enviar ahora?`)) return;
+    setEnviando(true);
+    setError("");
+    try {
+      const r = await llamarApi("/api/admin/aviso-anio-gratis", { method: "POST", body: JSON.stringify({ confirmar: true }) });
+      setResultado(`Enviados: ${r.enviados}${r.fallidos > 0 ? ` · No se pudieron enviar: ${r.fallidos} (puedes volver a intentarlo; los ya enviados no se repiten)` : ""}`);
+      setVista(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo enviar.");
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl border border-edge/10 bg-surface p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-semibold text-ink">Avisar del año gratis a los consultorios que ya existían</p>
+          <p className="text-xs text-ink/50">Les llega un correo una sola vez, con su liga para entrar. Primero ves a quién y con qué texto.</p>
+        </div>
+        <button
+          onClick={revisar}
+          disabled={cargando || enviando}
+          className="rounded-lg border border-accent/60 bg-accent/15 px-4 py-2 text-sm font-semibold text-accent transition-opacity hover:bg-accent/25 disabled:opacity-50"
+        >
+          {cargando ? "Revisando…" : "Ver a quién se enviaría"}
+        </button>
+      </div>
+
+      {error && <p className="mt-3 rounded-lg bg-danger/10 px-3 py-2 text-xs text-danger">{error}</p>}
+      {resultado && <p className="mt-3 rounded-lg bg-success/10 px-3 py-2 text-xs text-success">{resultado}</p>}
+
+      {vista && (
+        <div className="mt-4 space-y-3 text-sm">
+          {!vista.configurado && (
+            <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
+              El correo no está configurado en Vercel (faltan SMTP_HOST, SMTP_USER y SMTP_PASS), así que todavía no se puede enviar.
+            </p>
+          )}
+          {!vista.campanaActiva && <p className="text-xs text-warning">La campaña Año gratis está cerrada: no se puede enviar este aviso.</p>}
+          <div>
+            <p className="font-medium text-ink">
+              {vista.destinatarios.length === 0 ? "No hay consultorios pendientes de aviso." : `Se enviaría a ${vista.destinatarios.length} consultorio(s):`}
+            </p>
+            {vista.destinatarios.length > 0 && (
+              <ul className="mt-1 max-h-40 list-disc overflow-y-auto pl-5 text-xs text-ink/70">
+                {vista.destinatarios.map((d) => (
+                  <li key={d.correo}>
+                    {d.nombre || "(sin nombre)"} — {d.correo}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div>
+            <p className="font-medium text-ink">Asunto: {vista.ejemplo.asunto}</p>
+            <pre className="mt-1 max-h-60 overflow-y-auto whitespace-pre-wrap rounded-lg bg-field p-3 font-sans text-xs text-ink/70">{vista.ejemplo.texto}</pre>
+          </div>
+          <button
+            onClick={enviar}
+            disabled={enviando || !vista.configurado || !vista.campanaActiva || vista.destinatarios.length === 0}
+            className="rounded-lg border border-accent/60 bg-accent/15 px-4 py-2 text-sm font-semibold text-accent transition-opacity hover:bg-accent/25 disabled:opacity-40"
+          >
+            {enviando ? "Enviando…" : `Enviar a ${vista.destinatarios.length} consultorio(s)`}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MetricCard({
   label,
   value,
@@ -815,6 +916,8 @@ export default function PanelAdministrador() {
           sub={resumen.churnMensual === null ? "Pendiente de histórico mensual" : undefined}
         />
       </div>
+
+      <AvisoAnioGratisExistentes />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="rounded-2xl border border-edge/10 bg-surface p-4">
