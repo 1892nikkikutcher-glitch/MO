@@ -225,16 +225,29 @@ export default function Home() {
         )}
 
         {CAMPANA_ANIO_GRATIS.activa && lugares !== null && lugares > 0 && view !== "forgot" && (
-          <div className="mb-4 rounded-lg border border-success/30 bg-success/10 px-3 py-2.5 text-xs text-ink/80">
-            <p className="font-semibold text-success">🎁 Año gratis para los primeros {CAMPANA_ANIO_GRATIS.cupo} consultorios</p>
-            <p className="mt-0.5">
-              Quedan <strong>{lugares}</strong> {lugares === 1 ? "lugar" : "lugares"}. Regístrate y usa MO 12 meses sin pagar.
-            </p>
-            {llegoPorInvitacion && (
-              <p className="mt-1 text-ink/60">
-                Te invitó un colega: cuando registres tu primer paciente, los dos ganan {REFERIDOS.diasParaElInvitado} días más.
-              </p>
+          <div className="mb-4 overflow-hidden rounded-lg border border-success/30 bg-success/10 text-xs text-ink/80">
+            {/* El cartel de la campaña se muestra al registrarse; quien ya tiene cuenta solo ve el contador. */}
+            {view === "register" && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src="/campana/anio-gratis.webp"
+                alt="300 cortesías: 1 año gratis para los primeros 300 consultorios que se registren en MO"
+                width={1122}
+                height={1402}
+                className="block h-auto w-full"
+              />
             )}
+            <div className="px-3 py-2.5">
+              <p className="font-semibold text-success">🎁 Año gratis para los primeros {CAMPANA_ANIO_GRATIS.cupo} consultorios</p>
+              <p className="mt-0.5">
+                Quedan <strong>{lugares}</strong> de {CAMPANA_ANIO_GRATIS.cupo} {lugares === 1 ? "lugar" : "lugares"}. Regístrate y usa MO 12 meses sin pagar.
+              </p>
+              {llegoPorInvitacion && (
+                <p className="mt-1 text-ink/60">
+                  Te invitó un colega: cuando registres tu primer paciente, los dos ganan {REFERIDOS.diasParaElInvitado} días más.
+                </p>
+              )}
+            </div>
           </div>
         )}
 
