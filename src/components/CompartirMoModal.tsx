@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import {
   enlaceParaCompartir,
   MENSAJE_COMPARTIR_MO,
@@ -109,7 +110,7 @@ export default function CompartirMoModal({ onClose }: { onClose: () => void }) {
       <div
         role="dialog"
         aria-label="Compartir MO"
-        className="w-full max-w-md rounded-2xl border border-edge/10 bg-modal p-6"
+        className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-edge/10 bg-modal p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <h3 className="text-base font-semibold text-ink">Compartir MO</h3>
@@ -143,6 +144,19 @@ export default function CompartirMoModal({ onClose }: { onClose: () => void }) {
             {copiado === "enlace" ? "¡Copiado!" : "Copiar enlace"}
           </button>
         </div>
+
+        {enlace && (
+          <div className="mt-4 flex items-center gap-4 rounded-xl border border-edge/10 bg-surface p-3">
+            {/* Fondo blanco y módulos negros fijos: el QR debe leerse igual en tema claro y oscuro. */}
+            <div className="shrink-0 rounded-lg bg-white p-2" role="img" aria-label="Código QR con tu enlace de invitación a MO">
+              <QRCodeSVG value={enlace} size={124} level="M" bgColor="#ffffff" fgColor="#000000" />
+            </div>
+            <div className="min-w-0 text-xs text-ink/70">
+              <p className="font-semibold text-ink">Código QR</p>
+              <p className="mt-1">Tu colega lo escanea con la cámara de su celular y se abre MO en su navegador, ya con tu invitación.</p>
+            </div>
+          </div>
+        )}
 
         <p className="mt-4 text-[11px] font-semibold uppercase tracking-wide text-ink/50">Enviar por</p>
         <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
