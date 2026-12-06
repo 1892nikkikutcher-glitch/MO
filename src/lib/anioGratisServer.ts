@@ -23,9 +23,19 @@ const REF_FUNDADORES = () => dbAdmin.collection("plataforma").doc("fundadores");
 
 export type EstadoCupo = { activa: boolean; cupo: number; tomados: number; restantes: number };
 
+/** Lugares ocupados que se muestran: "los primeros 300 en registrarse", así que cuenta a todos los consultorios
+ * ya registrados (también quien aún no reclama su año y la cuenta del dueño de la plataforma), o los que ya
+ * reclamaron si fueran más. El cupo real para otorgar el año (más abajo) sigue contándose con el contador. */
 export async function estadoCupo(): Promise<EstadoCupo> {
   const snap = await REF_FUNDADORES().get();
-  const tomados = Number(snap.exists ? snap.data()?.tomados ?? 0 : 0) || 0;
+  const reclamados = Number(snap.exists ? snap.data()?.tomados ?? 0 : 0) || 0;
+  let registrados = 0;
+  try {
+    registrados = (await dbAdmin.collection("clinics").count().get()).data().count;
+  } catch {
+    registrados = 0; // sin el conteo se muestra lo reclamado; nunca se rompe la pantalla de entrada
+  }
+  const tomados = Math.max(reclamados, registrados);
   const { activa, cupo } = CAMPANA_ANIO_GRATIS;
   return { activa, cupo, tomados, restantes: activa ? lugaresRestantes(cupo, tomados) : 0 };
 }

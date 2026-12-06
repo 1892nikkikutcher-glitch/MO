@@ -70,6 +70,10 @@ export default function Home() {
     return unsubscribe;
   }, []);
 
+  // La promoción se muestra mientras la campaña siga abierta y queden lugares (y no en "olvidé mi contraseña").
+  const hayPromocion = CAMPANA_ANIO_GRATIS.activa && lugares !== null && lugares > 0 && view !== "forgot";
+  const porcentajeOcupado = lugares === null ? 0 : Math.round(((CAMPANA_ANIO_GRATIS.cupo - lugares) / CAMPANA_ANIO_GRATIS.cupo) * 100);
+
   const resetMessages = () => {
     setError(null);
     setSuccess(null);
@@ -202,7 +206,71 @@ export default function Home() {
         Salud Bucal Universal
       </p>
 
-      <div className="mt-12 w-full max-w-sm rounded-2xl border border-edge/10 bg-modal p-8">
+      {hayPromocion && lugares !== null && (
+        <section
+          aria-label="Promoción: un año gratis para los primeros consultorios"
+          className="mt-8 w-full max-w-md overflow-hidden rounded-3xl bg-[#07124d] text-white shadow-2xl ring-1 ring-white/10"
+        >
+          {/* Fondo y letras fijos (azul marino con blanco, como el cartel): se leen igual en tema claro y oscuro. */}
+          {view === "register" && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src="/campana/anio-gratis.webp"
+              alt="1 año gratis para los primeros 300 consultorios que se registren en MO"
+              width={1122}
+              height={1402}
+              className="block h-auto w-full"
+            />
+          )}
+          <div className="px-6 py-6 text-center">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-white/70">🎁 Promoción de lanzamiento</p>
+            <p className="mt-2 text-3xl font-extrabold leading-tight sm:text-4xl">
+              Usa MO
+              <span className="mx-1 inline-block -skew-x-6 rounded-md bg-[#d9001b] px-3 py-0.5">1 año gratis</span>
+            </p>
+
+            <p className="mt-5 text-6xl font-black leading-none tabular-nums text-[#ffd54a]" aria-live="polite">
+              {lugares}
+            </p>
+            <p className="mt-1 text-sm font-semibold">
+              {lugares === 1 ? "lugar disponible" : "lugares disponibles"} de {CAMPANA_ANIO_GRATIS.cupo}
+            </p>
+            <div className="mx-auto mt-3 h-2.5 w-full max-w-xs overflow-hidden rounded-full bg-white/15" role="img" aria-label={`${porcentajeOcupado}% de los lugares ya se ocuparon`}>
+              <div className="h-full rounded-full bg-[#d9001b]" style={{ width: `${Math.max(porcentajeOcupado, 3)}%` }} />
+            </div>
+            <p className="mt-1.5 text-xs text-white/60">Para los primeros {CAMPANA_ANIO_GRATIS.cupo} consultorios en registrarse.{lugares < CAMPANA_ANIO_GRATIS.cupo ? ` ¡Ya se ocuparon ${CAMPANA_ANIO_GRATIS.cupo - lugares}!` : ""}</p>
+
+            {view === "login" && (
+              <>
+                <ul className="mx-auto mt-5 max-w-xs space-y-1.5 text-left text-sm font-medium">
+                  {["Aumenta tus ingresos", "Organiza tus pendientes", "Ayuda a que tus pacientes regresen a sus citas"].map((t) => (
+                    <li key={t} className="flex gap-2">
+                      <span className="font-bold text-[#ff4d63]" aria-hidden>
+                        ✓
+                      </span>
+                      {t}
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  onClick={() => switchView("register")}
+                  className="mt-5 w-full rounded-xl bg-[#d9001b] px-4 py-3 text-base font-bold text-white shadow-lg transition-colors hover:bg-[#b80017]"
+                >
+                  Quiero mi año gratis
+                </button>
+              </>
+            )}
+            {llegoPorInvitacion && (
+              <p className="mt-4 rounded-lg bg-white/10 px-3 py-2 text-xs text-white/80">
+                Te invitó un colega: cuando registres tu primer paciente, los dos ganan {REFERIDOS.diasParaElInvitado} días más.
+              </p>
+            )}
+          </div>
+        </section>
+      )}
+
+      <div className={`${hayPromocion && lugares !== null ? "mt-6" : "mt-12"} w-full max-w-sm rounded-2xl border border-edge/10 bg-modal p-8`}>
         {view !== "forgot" && (
           <div className="mb-6 flex rounded-lg bg-inset p-1 text-sm font-medium">
             <button
@@ -221,33 +289,6 @@ export default function Home() {
             >
               Registrarse
             </button>
-          </div>
-        )}
-
-        {CAMPANA_ANIO_GRATIS.activa && lugares !== null && lugares > 0 && view !== "forgot" && (
-          <div className="mb-4 overflow-hidden rounded-lg border border-success/30 bg-success/10 text-xs text-ink/80">
-            {/* El cartel de la campaña se muestra al registrarse; quien ya tiene cuenta solo ve el contador. */}
-            {view === "register" && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src="/campana/anio-gratis.webp"
-                alt="300 cortesías: 1 año gratis para los primeros 300 consultorios que se registren en MO"
-                width={1122}
-                height={1402}
-                className="block h-auto w-full"
-              />
-            )}
-            <div className="px-3 py-2.5">
-              <p className="font-semibold text-success">🎁 Año gratis para los primeros {CAMPANA_ANIO_GRATIS.cupo} consultorios</p>
-              <p className="mt-0.5">
-                Quedan <strong>{lugares}</strong> de {CAMPANA_ANIO_GRATIS.cupo} {lugares === 1 ? "lugar" : "lugares"}. Regístrate y usa MO 12 meses sin pagar.
-              </p>
-              {llegoPorInvitacion && (
-                <p className="mt-1 text-ink/60">
-                  Te invitó un colega: cuando registres tu primer paciente, los dos ganan {REFERIDOS.diasParaElInvitado} días más.
-                </p>
-              )}
-            </div>
           </div>
         )}
 

@@ -53,6 +53,9 @@ import { useMoConecta } from "@/context/MoConectaContext";
 import { colegasPorRecurso, unirColegas } from "@/lib/calendariosCompartidos";
 import { useCalendariosCompartidos } from "@/lib/useCalendariosCompartidos";
 import { CompartirCalendarioDialog } from "@/components/pages/CalendariosCompartidos";
+import { mensajeReagendarCita, pacientesPorReagendar } from "@/lib/pacientesPorReagendar";
+import { formatFechaCita } from "@/lib/patientData";
+import { textoMotivoNoAsistencia } from "@/lib/noAsistencia";
 
 type VistaAgenda = "semana" | "3dias" | "dia" | "mes";
 const VISTAS_AGENDA = ["semana", "3dias", "dia", "mes"] as const;
@@ -124,7 +127,12 @@ export default function Agenda() {
     miRol,
     sedes,
     setSedes,
+    clinicInfo,
+    sugerirNuevaCita,
   } = usePatientData();
+  // Pacientes cuya cita no se atendió (no asistió, cancelada o reagendada) y todavía no tienen otra: para reagendarlos.
+  const [verTodosPorReagendar, setVerTodosPorReagendar] = useState(false);
+  const porReagendar = useMemo(() => pacientesPorReagendar(patients, citasDeLaClinica), [patients, citasDeLaClinica]);
   // Calendarios compartidos solos: los recursos cuyas citas se compartieron con
   // un colega por MO Conecta (caso enviado y todavía abierto).
   const { casosEnviados, directorio } = useMoConecta();
@@ -1280,6 +1288,88 @@ export default function Agenda() {
           >
             Cambiar en Administración → Consultorio
           </button>
+
+          <div className="mt-4 border-t border-edge/10 pt-3">
+            <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-ink/50">
+                Por reagendar{porReagendar.length > 0 ? ` (${porReagendar.length})` : ""}
+              </h4>
+              <p className="text-[11px] text-ink/40">No asistieron, cancelaron o quedaron pendientes y no tienen otra cita</p>
+            </div>
+            {porReagendar.length === 0 ? (
+              <p className="text-xs text-ink/40">Nadie por reagendar: todos los pacientes tienen su siguiente cita o ya fueron atendidos.</p>
+            ) : (
+              <div className="divide-y divide-edge/10">
+                {(verTodosPorReagendar ? porReagendar : porReagendar.slice(0, 5)).map(({ paciente, cita, diasDesde }) => {
+                  const color = CITA_ESTATUS_HEX[cita.estatus] ?? CITA_BORDE_NEUTRO;
+                  const motivo = textoMotivoNoAsistencia(cita);
+                  const tratamiento = cita.tratamientos?.[0];
+                  const cuando =
+                    diasDesde > 0 ? `hace ${diasDesde} ${diasDesde === 1 ? "día" : "días"}` : diasDesde === 0 ? "hoy" : `era para el ${formatFechaCita(cita.fecha)}`;
+                  return (
+                    <div key={paciente.id} className="space-y-1.5 py-2.5 first:pt-0 last:pb-0">
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+                            style={{ color, backgroundColor: statusAlpha(color, 0.15) }}
+                          >
+                            {cita.estatus}
+                          </span>
+                          <span className="truncate text-sm font-medium text-ink">{paciente.name}</span>
+                        </div>
+                        <span className="text-xs text-ink/50">
+                          {formatFechaCita(cita.fecha)} · {cuando}
+                        </span>
+                      </div>
+                      {(tratamiento || motivo) && (
+                        <p className="text-xs text-ink/50">
+                          {[tratamiento, motivo].filter(Boolean).join(" · ")}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => sugerirNuevaCita(paciente.id, tratamiento || "Consulta")}
+                          title="Abre una cita nueva con este paciente y su tratamiento ya llenados"
+                          className="rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent transition-colors hover:bg-accent/20"
+                        >
+                          Reagendar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const texto = mensajeReagendarCita({
+                              nombrePaciente: paciente.name,
+                              clinica: clinicInfo?.nombre,
+                              estatus: cita.estatus,
+                              fecha: cita.fecha,
+                              tratamiento,
+                            });
+                            const numero = paciente.phone?.replace(/\D/g, "");
+                            window.open(`https://wa.me${numero ? `/${numero}` : "/"}?text=${encodeURIComponent(texto)}`, "_blank");
+                          }}
+                          title="WhatsApp ya redactado para ofrecerle una nueva cita"
+                          className="rounded-full border border-success/40 px-2.5 py-1 text-xs font-semibold text-success transition-colors hover:bg-success/10"
+                        >
+                          WhatsApp
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {porReagendar.length > 5 && (
+              <button
+                type="button"
+                onClick={() => setVerTodosPorReagendar((v) => !v)}
+                className="mt-2 text-xs font-semibold text-accent hover:underline"
+              >
+                {verTodosPorReagendar ? "Ver menos" : `Ver ${porReagendar.length - 5} más`}
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
