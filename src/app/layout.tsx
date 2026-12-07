@@ -12,7 +12,10 @@ const serifa = Cormorant_Garamond({
 });
 
 export const metadata: Metadata = {
-  title: "MO",
+  metadataBase: new URL("https://mo-ten-lime.vercel.app"),
+  title: { default: "MO · Mi Odontólogo", template: "%s" },
+  description:
+    "MO (Mi Odontólogo): plataforma para consultorios dentales con expediente clínico, agenda, recetas, presupuestos y pagos en un solo lugar.",
   // Verificación de propiedad de Google AdSense. Solo identifica la cuenta: NO carga anuncios ni ningún script, así que
   // dentro de la app (datos de pacientes) no aparece nada de publicidad.
   other: { "google-adsense-account": "ca-pub-8931412003486254" },

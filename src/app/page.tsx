@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, FormEvent } from "react";
+import Link from "next/link";
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -516,6 +517,15 @@ export default function Home() {
           </form>
         )}
       </div>
+
+      {/* Enlaces públicos: qué es MO, guías, privacidad y términos (se leen sin iniciar sesión). */}
+      <nav aria-label="Información de MO" className="mt-8 flex max-w-md flex-wrap justify-center gap-x-5 gap-y-2 pb-8 text-xs text-ink/50">
+        <Link href="/que-es-mo" className="transition-colors hover:text-ink">Qué es MO</Link>
+        <Link href="/preguntas-frecuentes" className="transition-colors hover:text-ink">Preguntas frecuentes</Link>
+        <Link href="/guias" className="transition-colors hover:text-ink">Guías para dentistas</Link>
+        <Link href="/privacidad" className="transition-colors hover:text-ink">Privacidad</Link>
+        <Link href="/terminos" className="transition-colors hover:text-ink">Términos</Link>
+      </nav>
     </main>
   );
 }
