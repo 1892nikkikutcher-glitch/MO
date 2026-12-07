@@ -8,6 +8,7 @@ import { calcularDosisPediatrica, type MedicamentoCatalogo } from "@/lib/medicam
 import { generarRecetaPdf } from "@/lib/generarRecetaPdf";
 import { abrirVentanaPreviaWhatsapp, enviarPdfPorWhatsapp } from "@/lib/enviarPdfWhatsapp";
 import AbrirWhatsAppPrompt from "@/components/AbrirWhatsAppPrompt";
+import AvisoHover from "@/components/AvisoHover";
 import AvisoNoCabeEnHoja from "@/components/AvisoNoCabeEnHoja";
 import { slugify } from "@/lib/textoNombre";
 import type { RecetaLogEntry } from "@/lib/recetasLog";
@@ -893,23 +894,26 @@ export default function Recetas() {
                     <td className="px-6 py-3 whitespace-nowrap text-ink/60">{r.fecha}</td>
                     <td className="px-6 py-3 text-ink/60">{r.folio}</td>
                     <td className="px-6 py-3">
-                      <button
-                        onClick={() => irAExpediente(r.patientId)}
-                        className="font-medium text-ink underline decoration-ink/20 underline-offset-2 hover:text-accent hover:decoration-accent/50"
-                      >
-                        {r.patientName}
-                      </button>
+                      <AvisoHover texto="Abrir expediente">
+                        <button
+                          onClick={() => irAExpediente(r.patientId)}
+                          className="font-medium text-ink underline decoration-ink/20 underline-offset-2 hover:text-accent hover:decoration-accent/50"
+                        >
+                          {r.patientName}
+                        </button>
+                      </AvisoHover>
                     </td>
                     <td className="px-6 py-3 text-ink/60">{selectorMedico(r)}</td>
                     <td className="px-6 py-3 text-ink/70">
-                      <button
-                        onClick={() => verReceta(r)}
-                        disabled={recetaPorAbrir?.id === r.id}
-                        title="Abrir la receta en PDF en una pestaña nueva"
-                        className="text-left underline decoration-ink/20 underline-offset-2 transition-colors hover:text-accent hover:decoration-accent/50 disabled:opacity-50"
-                      >
-                        {recetaPorAbrir?.id === r.id && recetaPorAbrir.accion === "ver" ? "Abriendo…" : r.medicamentos.join(", ") || "Ver receta"}
-                      </button>
+                      <AvisoHover texto="Abrir receta">
+                        <button
+                          onClick={() => verReceta(r)}
+                          disabled={recetaPorAbrir?.id === r.id}
+                          className="text-left underline decoration-ink/20 underline-offset-2 transition-colors hover:text-accent hover:decoration-accent/50 disabled:opacity-50"
+                        >
+                          {recetaPorAbrir?.id === r.id && recetaPorAbrir.accion === "ver" ? "Abriendo…" : r.medicamentos.join(", ") || "Ver receta"}
+                        </button>
+                      </AvisoHover>
                     </td>
                     <td className="px-6 py-3 text-right">
                       <div className="flex items-center justify-end gap-2">
