@@ -5,6 +5,10 @@ import { usePatientData } from "@/context/PatientDataContext";
 import { auth } from "@/lib/firebase";
 import { CAMPANA_ANIO_GRATIS } from "@/lib/planesConfig";
 import { aplicaBeneficioDeLanzamiento, normalizarCodigoReferido, normalizarTipoCuenta } from "@/lib/anioGratis";
+import { normalizarWhatsappMx } from "@/lib/avisoAnioGratis";
+
+/** Clave donde la pantalla de entrada guarda el WhatsApp que dio quien se registra, hasta que el servidor lo guarda. */
+export const CLAVE_WHATSAPP = "mo:whatsappRegistro";
 
 /** Clave donde la pantalla de entrada guarda lo que eligió quien se registra: "consultorio" o "clinica". */
 export const CLAVE_TIPO_CUENTA = "mo:tipoCuenta";
@@ -34,7 +38,7 @@ async function llamar(ruta: string, cuerpo?: unknown): Promise<{ ok: boolean; da
  * (y de nuevo si el estado cambia), así que un fallo de red se reintenta en la siguiente visita. */
 export default function GestorAnioGratis() {
   const { clinicInfo, patients, miRol } = usePatientData();
-  const yaIntento = useRef({ referido: false, reclamo: false, confirmar: false });
+  const yaIntento = useRef({ referido: false, reclamo: false, confirmar: false, contacto: false });
 
   const uid = auth.currentUser?.uid;
   // La cuenta del dueño de la plataforma no gasta un lugar de la campaña.
@@ -86,6 +90,32 @@ export default function GestorAnioGratis() {
       llamar("/api/cuenta/reclamar-anio-gratis", { tipoCuenta }).catch(() => {
         yaIntento.current.reclamo = false;
       });
+    }
+
+    // 2b) WhatsApp que dio al registrarse: se guarda una vez en la clínica para poder avisarle de novedades.
+    if (!yaIntento.current.contacto && !clinicInfo.whatsappContacto) {
+      let whatsapp = "";
+      try {
+        whatsapp = normalizarWhatsappMx(localStorage.getItem(CLAVE_WHATSAPP));
+      } catch {
+        whatsapp = "";
+      }
+      if (whatsapp) {
+        yaIntento.current.contacto = true;
+        llamar("/api/cuenta/contacto", { whatsapp })
+          .then(({ ok }) => {
+            if (ok) {
+              try {
+                localStorage.removeItem(CLAVE_WHATSAPP);
+              } catch {
+                // sin almacenamiento: no pasa nada
+              }
+            }
+          })
+          .catch(() => {
+            yaIntento.current.contacto = false;
+          });
+      }
     }
 
     // 3) Activar el referido cuando ya hay un primer paciente.

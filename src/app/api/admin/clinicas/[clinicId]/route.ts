@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { dbAdmin, authAdmin } from "@/lib/firebaseAdmin";
 import { verificarAdmin } from "@/lib/adminAuth";
+import { avisarAnioGratisAConsultorio } from "@/lib/avisoAnioGratisServer";
 import type { ClinicInfo, ClinicMember, SuscripcionPlan, SugerenciaPlataforma, PlanId } from "@/lib/patientData";
 
 type Params = { params: Promise<{ clinicId: string }> };
@@ -135,6 +136,22 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       : { cortesia: false, cortesiaNota: "" };
     await dbAdmin.collection("clinics").doc(clinicId).set(datos, { merge: true });
     return NextResponse.json({ ok: true });
+  }
+
+  // Avisa por correo de la promoción del año gratis a este consultorio (botón «Avisar» del Panel de Superadministrador).
+  if (accion === "avisar-anio-gratis") {
+    try {
+      const r = await avisarAnioGratisAConsultorio(clinicId);
+      if (r.estado === "enviado") return NextResponse.json({ ok: true, correo: r.correo });
+      const mensajes = {
+        "no-puede-recibir": "Este consultorio ya no puede reclamar el año gratis (ya lo tiene, paga, tiene cortesía, es clínica o su cuenta no está activa).",
+        "sin-correo": "Este consultorio no tiene un correo al que enviar el aviso.",
+        "sin-clinica": "No existe esa clínica.",
+      } as const;
+      return NextResponse.json({ error: mensajes[r.estado] }, { status: r.estado === "sin-clinica" ? 404 : 409 });
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : "No se pudo enviar el aviso." }, { status: 500 });
+    }
   }
 
   if (accion === "otorgar-fundadora") {

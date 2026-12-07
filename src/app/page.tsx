@@ -15,7 +15,8 @@ import { sugerirCorreo } from "@/lib/correoSugerencia";
 import { CAMPANA_ANIO_GRATIS, REFERIDOS } from "@/lib/planesConfig";
 import { normalizarCodigoReferido, type TipoCuenta } from "@/lib/anioGratis";
 import { DURACION_PRUEBA_DIAS } from "@/lib/patientData";
-import { CLAVE_CODIGO_REFERIDO, CLAVE_TIPO_CUENTA } from "@/components/GestorAnioGratis";
+import { normalizarWhatsappMx } from "@/lib/avisoAnioGratis";
+import { CLAVE_CODIGO_REFERIDO, CLAVE_TIPO_CUENTA, CLAVE_WHATSAPP } from "@/components/GestorAnioGratis";
 
 type View = "login" | "register" | "forgot";
 
@@ -35,6 +36,7 @@ export default function Home() {
   const [lugares, setLugares] = useState<number | null>(null);
   const [llegoPorInvitacion, setLlegoPorInvitacion] = useState(false);
   const [tipoCuenta, setTipoCuenta] = useState<TipoCuenta>("consultorio");
+  const [whatsapp, setWhatsapp] = useState("");
 
   useEffect(() => {
     // Quien llega por la liga de un colega (?ref=CODIGO) abre directo el registro, y el código se guarda
@@ -135,11 +137,17 @@ export default function Home() {
       setError("La contraseña debe tener al menos 6 caracteres.");
       return;
     }
+    const whatsappValido = normalizarWhatsappMx(whatsapp);
+    if (!whatsappValido) {
+      setError("Escribe tu número de WhatsApp a 10 dígitos (por ejemplo 55 1234 5678).");
+      return;
+    }
 
     setIsLoading(true);
     try {
       // Lo elegido se guarda antes de crear la cuenta: al entrar, GestorAnioGratis lo manda al servidor al reclamar el año.
       try {
+        localStorage.setItem(CLAVE_WHATSAPP, whatsappValido);
         localStorage.setItem(CLAVE_TIPO_CUENTA, tipoCuenta);
       } catch {
         // sin almacenamiento: se tratará como consultorio
@@ -405,6 +413,20 @@ export default function Home() {
                 required
                 className="w-full rounded-lg border border-edge/10 bg-field px-3 py-2 text-sm text-ink placeholder-ink/30 outline-none focus:border-accent/60"
               />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-ink/60">WhatsApp</label>
+              <input
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                value={whatsapp}
+                onChange={(e) => setWhatsapp(e.target.value)}
+                placeholder="10 dígitos, ej. 55 1234 5678"
+                required
+                className="w-full rounded-lg border border-edge/10 bg-field px-3 py-2 text-sm text-ink placeholder-ink/30 outline-none focus:border-accent/60"
+              />
+              <p className="mt-1 text-[11px] text-ink/40">Solo para avisarte de novedades y promociones de MO. Nunca lo compartimos.</p>
             </div>
             <fieldset>
               <legend className="mb-1 block text-xs font-medium text-ink/60">¿Cómo trabajas?</legend>

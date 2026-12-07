@@ -637,6 +637,9 @@ export type ClinicInfo = {
   /** Lo que la cuenta dijo ser al registrarse: "consultorio" (1–2 unidades) o "clinica" (3 o más, plan Clínicas). El
    * año gratis y los días por referidos son solo para consultorios. Lo escribe el servidor al reclamar el año. */
   tipoCuenta?: "consultorio" | "clinica";
+  /** WhatsApp (10 dígitos) que dio el dueño al registrarse, para avisarle de novedades y promociones. Lo guarda el
+   * servidor (/api/cuenta/contacto); distinto de `telefono`, que es el del consultorio. */
+  whatsappContacto?: string;
   /** Referidos entre doctores. `codigoReferido` es el código de esta clínica para invitar; `referidoPor` es la
    * clínica que la invitó; `referidoActivado` pasa a true cuando registra su primer paciente y ambas ganan días. */
   codigoReferido?: string;

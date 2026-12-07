@@ -26,8 +26,8 @@ export async function avisarInstalacionPorCorreo(args: { clinicNombre: string; a
     const para = await correoDelDueno();
     if (!para) return false;
     const asunto = `Instalación asistida: ${args.clinicNombre}`;
-    const texto = `${args.clinicNombre} (${args.autor}) pidió instalación asistida.\n\n${args.mensaje}\n\nTambién la ves en el Panel de administrador → Sugerencias recibidas.`;
-    const html = `<p><strong>${escaparHtml(args.clinicNombre)}</strong> (${escaparHtml(args.autor)}) pidió instalación asistida.</p><pre style="font-family:inherit;white-space:pre-wrap">${escaparHtml(args.mensaje)}</pre><p>También la ves en el Panel de administrador → Sugerencias recibidas.</p>`;
+    const texto = `${args.clinicNombre} (${args.autor}) pidió instalación asistida.\n\n${args.mensaje}\n\nTambién la ves en el Panel de Superadministrador → Sugerencias recibidas.`;
+    const html = `<p><strong>${escaparHtml(args.clinicNombre)}</strong> (${escaparHtml(args.autor)}) pidió instalación asistida.</p><pre style="font-family:inherit;white-space:pre-wrap">${escaparHtml(args.mensaje)}</pre><p>También la ves en el Panel de Superadministrador → Sugerencias recibidas.</p>`;
     await enviarCorreo({ para, asunto, texto, html });
     return true;
   } catch (error) {

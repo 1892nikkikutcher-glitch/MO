@@ -3,6 +3,8 @@ import { dbAdmin, authAdmin } from "@/lib/firebaseAdmin";
 import { verificarAdmin } from "@/lib/adminAuth";
 import { anioGratisVigente, tieneAccesoSinPagar } from "@/lib/anioGratis";
 import { estadoCupo, hoyMexico } from "@/lib/anioGratisServer";
+import { avisosEnviados } from "@/lib/avisoAnioGratisServer";
+import { puedeRecibirAvisoAnioGratis } from "@/lib/avisoAnioGratis";
 import {
   planesDisponibles,
   diasRestantesDePrueba,
@@ -98,6 +100,8 @@ export async function GET(req: NextRequest) {
   const clinicsSnap = await dbAdmin.collection("clinics").get();
   const clinicasRaw = clinicsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as ClinicInfo) }));
 
+  const avisos = await avisosEnviados();
+
   const clinicas = await Promise.all(
     clinicasRaw.map(async (c) => {
       const [suscripcionSnap, membersSnap] = await Promise.all([
@@ -151,6 +155,11 @@ export async function GET(req: NextRequest) {
         anioGratisHasta: c.anioGratisHasta ?? null,
         fundador: c.fundador === true,
         referidosActivados: c.referidosActivados ?? 0,
+        // Para escribirles: WhatsApp que dieron al registrarse, tipo de cuenta y aviso de la promoción.
+        whatsapp: c.whatsappContacto ?? "",
+        tipoCuenta: c.tipoCuenta ?? null,
+        puedeAvisarAnioGratis: c.ownerId !== process.env.NEXT_PUBLIC_ADMIN_UID && puedeRecibirAvisoAnioGratis(c, suscripcion),
+        avisoAnioGratisEl: avisos[c.id] ?? null,
         cortesia,
         cortesiaDesde: c.cortesiaDesde ?? null,
         cortesiaNota: c.cortesiaNota ?? "",

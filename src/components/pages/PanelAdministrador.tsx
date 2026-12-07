@@ -32,6 +32,13 @@ type ClinicaResumen = {
   anioGratisHasta: string | null;
   fundador: boolean;
   referidosActivados: number;
+  /** WhatsApp que dio al registrarse (10 dígitos; vacío si no lo dio), tipo de cuenta declarado y aviso de la promoción. */
+  whatsapp: string;
+  tipoCuenta: "consultorio" | "clinica" | null;
+  /** Todavía puede reclamar el año gratis: tiene sentido avisarle. */
+  puedeAvisarAnioGratis: boolean;
+  /** Cuándo se le mandó el correo de la promoción (ISO), o null si aún no. */
+  avisoAnioGratisEl: string | null;
 };
 
 type SugerenciaResumen = {
@@ -867,6 +874,30 @@ export default function PanelAdministrador() {
     }
   };
 
+  const [aviso, setAviso] = useState("");
+  const [avisoFallo, setAvisoFallo] = useState("");
+
+  /** Manda por correo el aviso de la promoción a este consultorio. Si ya se le había avisado, pide confirmar el reenvío. */
+  const avisarPromocion = async (clinica: ClinicaResumen) => {
+    const yaAvisado = clinica.avisoAnioGratisEl
+      ? ` Ya se le avisó el ${formatFecha(clinica.avisoAnioGratisEl)}; esto se lo manda otra vez.`
+      : "";
+    if (!confirm(`Se enviará un correo a ${clinica.nombre} (${clinica.correoContacto}) avisándole de la promoción del año gratis.${yaAvisado} ¿Enviar?`)) return;
+    setAccionandoId(clinica.id);
+    setAviso("");
+    setAvisoFallo("");
+    try {
+      const r = await llamarApi(`/api/admin/clinicas/${clinica.id}`, { method: "PATCH", body: JSON.stringify({ accion: "avisar-anio-gratis" }) });
+      setAviso(`Correo enviado a ${r.correo ?? clinica.correoContacto}.`);
+      cargar();
+    } catch (err) {
+      // Aviso local: un fallo al enviar un correo no debe tapar todo el panel.
+      setAvisoFallo(err instanceof Error ? err.message : "No se pudo enviar el aviso.");
+    } finally {
+      setAccionandoId(null);
+    }
+  };
+
   const otorgarFundadora = async (clinica: ClinicaResumen) => {
     if (!confirm(`¿Otorgar Clínica Fundadora (90 días) a ${clinica.nombre}?`)) return;
     setAccionandoId(clinica.id);
@@ -886,7 +917,7 @@ export default function PanelAdministrador() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-ink/60">Panel de administrador</h2>
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-ink/60">Panel de Superadministrador</h2>
         <CandadoPrivacidad />
       </div>
 
@@ -918,6 +949,8 @@ export default function PanelAdministrador() {
       </div>
 
       <AvisoAnioGratisExistentes />
+      {aviso && <p className="rounded-lg bg-success/10 px-3 py-2 text-xs text-success">{aviso}</p>}
+      {avisoFallo && <p className="rounded-lg bg-danger/10 px-3 py-2 text-xs text-danger">{avisoFallo}</p>}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="rounded-2xl border border-edge/10 bg-surface p-4">
@@ -962,7 +995,22 @@ export default function PanelAdministrador() {
             {resumen.clinicas.map((c) => (
               <tr key={c.id} className="border-b border-edge/5 last:border-0">
                 <td className="px-4 py-3 font-medium text-ink">{c.nombre}</td>
-                <td className="px-4 py-3 text-ink/60">{c.correoContacto || "—"}</td>
+                <td className="px-4 py-3 text-ink/60">
+                  <p>{c.correoContacto || "—"}</p>
+                  {c.whatsapp ? (
+                    <a
+                      href={`https://wa.me/52${c.whatsapp}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Abrir WhatsApp con este consultorio"
+                      className="text-xs text-success hover:underline"
+                    >
+                      WhatsApp {c.whatsapp}
+                    </a>
+                  ) : (
+                    <p className="text-xs text-ink/30">Sin WhatsApp</p>
+                  )}
+                </td>
                 <td className="px-4 py-3 text-ink/60">{c.usuarios}</td>
                 <td className="px-4 py-3 text-ink/60">{planesDisponibles.find((p) => p.id === c.planActivo)?.nombre}</td>
                 <td className="px-4 py-3">
@@ -1025,6 +1073,22 @@ export default function PanelAdministrador() {
                     </button>
                     <button onClick={() => setClinicaEliminar(c)} className="text-xs text-danger/60 hover:text-danger">
                       Eliminar
+                    </button>
+                    <button
+                      onClick={() => avisarPromocion(c)}
+                      disabled={accionandoId === c.id || !c.puedeAvisarAnioGratis}
+                      title={
+                        !c.puedeAvisarAnioGratis
+                          ? c.tipoCuenta === "clinica"
+                            ? "Es cuenta de clínica: la promoción es solo para consultorios"
+                            : "Ya no puede reclamar el año gratis (lo tiene, paga o tiene cortesía)"
+                          : c.avisoAnioGratisEl
+                            ? `Ya se le avisó el ${formatFecha(c.avisoAnioGratisEl)}. Puedes reenviarlo.`
+                            : "Enviarle un correo avisándole de la promoción del año gratis"
+                      }
+                      className="text-xs font-semibold text-accent hover:text-accent disabled:opacity-30"
+                    >
+                      {c.avisoAnioGratisEl ? "Avisado ✓" : "Avisar"}
                     </button>
                     <button
                       onClick={() => alternarCortesia(c)}

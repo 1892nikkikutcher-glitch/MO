@@ -787,7 +787,7 @@ function DashboardBody({
 
   const etiquetaDePagina = (id: string): string =>
     id === "panel-admin"
-      ? "Panel de administrador"
+      ? "Panel de Superadministrador"
       : id === "inicio"
         ? "Dashboard Principal"
         : navItems.find((item) => item.id === id)?.label ??
@@ -892,7 +892,7 @@ function DashboardBody({
                 {esAdmin && (
                   <button
                     onClick={() => irAPagina("panel-admin")}
-                    title="Panel de administrador"
+                    title="Panel de Superadministrador"
                     className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-surface hover:text-ink ${
                       activePage === "panel-admin" ? "text-accent" : "text-ink/60"
                     }`}

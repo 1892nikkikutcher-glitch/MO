@@ -216,9 +216,10 @@ export const ayudaPaginas: Record<string, AyudaPagina> = {
     ],
   },
   "panel-admin": {
-    titulo: "Panel de administrador",
+    titulo: "Panel de Superadministrador",
     resumen: "Vista de plataforma (solo visible para el dueño): todas las clínicas que usan MO, sus suscripciones y sugerencias recibidas.",
     puntos: [
+      "\"Avisar\" (en cada fila) manda por correo el aviso de la promoción del año gratis a ese consultorio (solo si aún puede reclamarlo). Si ya se le avisó, la fila muestra cuándo y te pide confirmar antes de reenviarlo.",
       "Las tarjetas de arriba resumen consultorios registrados, MRR, ARPU, nuevas clínicas del mes, pruebas activas y cancelaciones.",
       "En la tabla, \"Suspender\" bloquea el acceso de una clínica sin borrar su información — es la forma correcta de dar de baja temporalmente, no \"Eliminar\".",
       "\"Editar\" cambia el plan/estado manualmente; si la clínica tiene una suscripción real de Stripe, se avisa antes de sobreescribirla.",

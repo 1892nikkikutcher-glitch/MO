@@ -1,7 +1,33 @@
 /** Correo que se manda a los consultorios que ya existían cuando se encendió la campaña "Año gratis".
  * Solo arma el texto (sin red ni base de datos) para poder probarlo y mostrarlo antes de enviar. */
 
+import { aplicaBeneficioDeLanzamiento } from "./anioGratis";
+import { tieneCortesia, type ClinicInfo, type SuscripcionPlan } from "./patientData";
+
 export type CorreoAnioGratis = { asunto: string; texto: string; html: string };
+
+/** ¿Tiene sentido avisarle del año gratis? Solo a un consultorio que todavía puede reclamarlo: en prueba (nadie que
+ * ya paga), sin cortesía, con la cuenta activa y sin año ya reclamado. Una cuenta de clínica (plan Clínicas) no. */
+export function puedeRecibirAvisoAnioGratis(
+  clinica: Pick<ClinicInfo, "anioGratisHasta" | "cortesia" | "estadoCuenta" | "tipoCuenta">,
+  suscripcion: Partial<Pick<SuscripcionPlan, "planActivo" | "estadoSuscripcion">>
+): boolean {
+  if (clinica.anioGratisHasta || tieneCortesia(clinica)) return false;
+  if (clinica.estadoCuenta && clinica.estadoCuenta !== "activa") return false;
+  if (!aplicaBeneficioDeLanzamiento(clinica)) return false;
+  if ((suscripcion.planActivo ?? "prueba") !== "prueba") return false;
+  return (suscripcion.estadoSuscripcion ?? "prueba") !== "activa";
+}
+
+/** Número de WhatsApp de México a 10 dígitos, o "" si no es válido. Acepta espacios, guiones, paréntesis, "+52" o "52"
+ * adelante. Es lo que se guarda y lo que luego arma el enlace de WhatsApp. */
+export function normalizarWhatsappMx(valor: unknown): string {
+  if (typeof valor !== "string") return "";
+  let digitos = valor.replace(/\D/g, "");
+  if (digitos.length === 12 && digitos.startsWith("52")) digitos = digitos.slice(2);
+  if (digitos.length === 13 && digitos.startsWith("521")) digitos = digitos.slice(3);
+  return /^[1-9]\d{9}$/.test(digitos) ? digitos : "";
+}
 
 function escaparHtml(texto: string) {
   return texto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
