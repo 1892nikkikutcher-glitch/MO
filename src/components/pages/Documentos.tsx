@@ -7,6 +7,7 @@ import ConsentimientoEspecialidad from "./ConsentimientoEspecialidad";
 import ConstanciaPermanencia from "./ConstanciaPermanencia";
 import HojaIndicaciones from "./HojaIndicaciones";
 import AvisoPrivacidad from "./AvisoPrivacidad";
+import HojaAltaEgreso from "./HojaAltaEgreso";
 import DocumentosPago, { type TipoDocumentoPago } from "./DocumentosPago";
 import { formatNombreConEdad } from "@/lib/patientData";
 import { FORMATOS_FLUJO, type FormatoFlujo } from "@/lib/flujoFormatos";
@@ -24,6 +25,7 @@ type TipoDocumento =
   | "consentimiento"
   | "constancia"
   | "avisoPrivacidad"
+  | "hojaAltaEgreso"
   | TipoDocumentoPago
   | TipoHojaIndicaciones
   | TipoConsentimientoEspecialidad;
@@ -126,6 +128,12 @@ const documentosDisponibles: { tipo: TipoDocumento; titulo: string; descripcion:
     tipo: "consentimientoConformidadProtesis",
     titulo: "Acuerdo de Conformidad — Prótesis Dental",
     descripcion: "El paciente confirma haber recibido la prótesis a satisfacción.",
+  },
+  {
+    tipo: "hojaAltaEgreso",
+    titulo: "Hoja de Alta / Egreso del Tratamiento",
+    descripcion:
+      "Deja constancia de cómo terminó la atención: tratamiento concluido, egreso voluntario del paciente o abandono (NOM-004).",
   },
 ];
 
@@ -239,7 +247,12 @@ const etapasFlujo: { titulo: string; claves: string[] }[] = [
   },
   {
     titulo: "Finalización del tratamiento",
-    claves: ["consentimientoConclusionOrtodoncia", "consentimientoConformidadProtesis", "encuestaSatisfaccion"],
+    claves: [
+      "consentimientoConclusionOrtodoncia",
+      "consentimientoConformidadProtesis",
+      "hojaAltaEgreso",
+      "encuestaSatisfaccion",
+    ],
   },
 ];
 
@@ -303,6 +316,9 @@ export default function Documentos() {
     }
     if (documentoActivo === "avisoPrivacidad") {
       return <AvisoPrivacidad onVolver={onVolver} />;
+    }
+    if (documentoActivo === "hojaAltaEgreso") {
+      return <HojaAltaEgreso patient={patient} onVolver={onVolver} />;
     }
     if (esDocumentoPago(documentoActivo)) {
       return <DocumentosPago patient={patient} tipo={documentoActivo} onVolver={onVolver} />;
