@@ -13,8 +13,9 @@ import Dashboard from "@/components/Dashboard";
 import AvisoCorreoSugerido from "@/components/AvisoCorreoSugerido";
 import { sugerirCorreo } from "@/lib/correoSugerencia";
 import { CAMPANA_ANIO_GRATIS, REFERIDOS } from "@/lib/planesConfig";
-import { normalizarCodigoReferido } from "@/lib/anioGratis";
-import { CLAVE_CODIGO_REFERIDO } from "@/components/GestorAnioGratis";
+import { normalizarCodigoReferido, type TipoCuenta } from "@/lib/anioGratis";
+import { DURACION_PRUEBA_DIAS } from "@/lib/patientData";
+import { CLAVE_CODIGO_REFERIDO, CLAVE_TIPO_CUENTA } from "@/components/GestorAnioGratis";
 
 type View = "login" | "register" | "forgot";
 
@@ -33,6 +34,7 @@ export default function Home() {
   // Campaña "Año gratis": lugares que quedan (null = aún no se sabe o no se pudo consultar: no se muestra nada).
   const [lugares, setLugares] = useState<number | null>(null);
   const [llegoPorInvitacion, setLlegoPorInvitacion] = useState(false);
+  const [tipoCuenta, setTipoCuenta] = useState<TipoCuenta>("consultorio");
 
   useEffect(() => {
     // Quien llega por la liga de un colega (?ref=CODIGO) abre directo el registro, y el código se guarda
@@ -136,6 +138,12 @@ export default function Home() {
 
     setIsLoading(true);
     try {
+      // Lo elegido se guarda antes de crear la cuenta: al entrar, GestorAnioGratis lo manda al servidor al reclamar el año.
+      try {
+        localStorage.setItem(CLAVE_TIPO_CUENTA, tipoCuenta);
+      } catch {
+        // sin almacenamiento: se tratará como consultorio
+      }
       await createUserWithEmailAndPassword(auth, email, password);
       setSuccess("¡Cuenta creada con éxito!");
     } catch (err: any) {
@@ -398,6 +406,40 @@ export default function Home() {
                 className="w-full rounded-lg border border-edge/10 bg-field px-3 py-2 text-sm text-ink placeholder-ink/30 outline-none focus:border-accent/60"
               />
             </div>
+            <fieldset>
+              <legend className="mb-1 block text-xs font-medium text-ink/60">¿Cómo trabajas?</legend>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { valor: "consultorio", titulo: "Consultorio", detalle: "1 o 2 unidades" },
+                    { valor: "clinica", titulo: "Clínica", detalle: "3 unidades o más" },
+                  ] as const
+                ).map((op) => (
+                  <label
+                    key={op.valor}
+                    className={`cursor-pointer rounded-lg border px-3 py-2 text-center transition-colors ${
+                      tipoCuenta === op.valor ? "border-accent/60 bg-accent/15 text-accent" : "border-edge/10 text-ink/60 hover:bg-surface"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="tipoCuenta"
+                      value={op.valor}
+                      checked={tipoCuenta === op.valor}
+                      onChange={() => setTipoCuenta(op.valor)}
+                      className="sr-only"
+                    />
+                    <span className="block text-sm font-semibold">{op.titulo}</span>
+                    <span className="block text-[11px] opacity-70">{op.detalle}</span>
+                  </label>
+                ))}
+              </div>
+              {tipoCuenta === "clinica" && (
+                <p className="mt-2 text-xs text-ink/50">
+                  El año gratis es solo para consultorios. Tu cuenta tendrá la prueba de {DURACION_PRUEBA_DIAS} días y después eliges el plan de Clínicas.
+                </p>
+              )}
+            </fieldset>
 
             <button
               type="submit"

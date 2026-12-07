@@ -2,7 +2,9 @@ import { FieldValue } from "firebase-admin/firestore";
 import { dbAdmin } from "./firebaseAdmin";
 import { CAMPANA_ANIO_GRATIS, REFERIDOS } from "./planesConfig";
 import {
+  aplicaBeneficioDeLanzamiento,
   aplicarDiasPorReferido,
+  type TipoCuenta,
   generarCodigoReferido,
   lugaresRestantes,
   normalizarCodigoReferido,
@@ -31,7 +33,12 @@ export async function estadoCupo(): Promise<EstadoCupo> {
   const reclamados = Number(snap.exists ? snap.data()?.tomados ?? 0 : 0) || 0;
   let registrados = 0;
   try {
-    registrados = (await dbAdmin.collection("clinics").count().get()).data().count;
+    const [todas, deClinica] = await Promise.all([
+      dbAdmin.collection("clinics").count().get(),
+      dbAdmin.collection("clinics").where("tipoCuenta", "==", "clinica").count().get(),
+    ]);
+    // Las cuentas de clínica (plan Clínicas) no compiten por los lugares: son solo para consultorios.
+    registrados = todas.data().count - deClinica.data().count;
   } catch {
     registrados = 0; // sin el conteo se muestra lo reclamado; nunca se rompe la pantalla de entrada
   }
@@ -40,11 +47,18 @@ export async function estadoCupo(): Promise<EstadoCupo> {
   return { activa, cupo, tomados, restantes: activa ? lugaresRestantes(cupo, tomados) : 0 };
 }
 
-export type ResultadoReclamo = "otorgado" | "ya-tenia" | "agotado" | "cerrada" | "no-aplica" | "sin-clinica";
+export type ResultadoReclamo = "otorgado" | "ya-tenia" | "agotado" | "cerrada" | "no-aplica" | "sin-clinica" | "es-clinica";
 
 /** Reclama un lugar del año gratis para la clínica propia de `uid`. Es idempotente: reclamar dos veces no gasta
- * dos lugares. Solo aplica a clínicas que siguen en periodo de prueba (nadie que ya paga) y sin cortesía. */
-export async function reclamarAnioGratis(uid: string): Promise<{ estado: ResultadoReclamo; anioGratisHasta?: string }> {
+ * dos lugares. Solo aplica a clínicas que siguen en periodo de prueba (nadie que ya paga) y sin cortesía.
+ *
+ * `tipoDeclarado` es lo que la cuenta eligió al registrarse. El año gratis es solo para consultorios: una cuenta que
+ * se declaró "clinica" (plan Clínicas, 3 o más unidades) no lo recibe y queda registrada como tal. Una cuenta que
+ * nunca lo declaró (anterior a esta pregunta) se trata como consultorio. */
+export async function reclamarAnioGratis(
+  uid: string,
+  tipoDeclarado?: TipoCuenta
+): Promise<{ estado: ResultadoReclamo; anioGratisHasta?: string }> {
   const clinicRef = dbAdmin.collection("clinics").doc(uid);
   const suscripcionRef = dbAdmin.collection("users").doc(uid).collection("config").doc("suscripcion");
   const cupoRef = REF_FUNDADORES();
@@ -55,6 +69,10 @@ export async function reclamarAnioGratis(uid: string): Promise<{ estado: Resulta
     const clinic = clinicSnap.data() as ClinicInfo;
     if (clinic.ownerId !== uid) return { estado: "no-aplica" as const };
     if (clinic.anioGratisHasta) return { estado: "ya-tenia" as const, anioGratisHasta: clinic.anioGratisHasta };
+    // Lo ya guardado manda: quien quedó registrado como clínica no puede cambiarlo declarándose consultorio después.
+    const tipo = clinic.tipoCuenta ?? tipoDeclarado;
+    if (tipo && !clinic.tipoCuenta) tx.set(clinicRef, { tipoCuenta: tipo } satisfies Partial<ClinicInfo>, { merge: true });
+    if (!aplicaBeneficioDeLanzamiento({ tipoCuenta: tipo })) return { estado: "es-clinica" as const };
     if (tieneCortesia(clinic) || (clinic.estadoCuenta && clinic.estadoCuenta !== "activa")) return { estado: "no-aplica" as const };
     const suscripcion = (suscripcionSnap.exists ? suscripcionSnap.data() : {}) as Partial<SuscripcionPlan>;
     if ((suscripcion.planActivo ?? "prueba") !== "prueba" || (suscripcion.estadoSuscripcion ?? "prueba") === "activa") {
@@ -156,7 +174,11 @@ export async function confirmarReferido(uid: string): Promise<{ estado: Resultad
     if (inv.referidoActivado || !refSnap.exists || refSnap.data()?.estado !== "pendiente") return { estado: "nada" as const };
     const hoy = hoyMexico();
 
-    const alInvitado = aplicarDiasPorReferido(inv, REFERIDOS.diasParaElInvitado, hoy);
+    // Los días por referidos son solo para consultorios: una cuenta de clínica (plan Clínicas) no los recibe, pero
+    // quien la invitó sí cuenta el referido activado.
+    const alInvitado = aplicaBeneficioDeLanzamiento(inv)
+      ? aplicarDiasPorReferido(inv, REFERIDOS.diasParaElInvitado, hoy)
+      : { anioGratisHasta: inv.anioGratisHasta ?? "", diasGanadosReferidos: inv.diasGanadosReferidos ?? 0, diasAplicados: 0 };
     tx.set(
       invitadoRef,
       {
@@ -169,7 +191,9 @@ export async function confirmarReferido(uid: string): Promise<{ estado: Resultad
 
     if (quienSnap.exists) {
       const quien = quienSnap.data() as ClinicInfo;
-      const alQueInvita = aplicarDiasPorReferido(quien, REFERIDOS.diasParaQuienInvita, hoy);
+      const alQueInvita = aplicaBeneficioDeLanzamiento(quien)
+        ? aplicarDiasPorReferido(quien, REFERIDOS.diasParaQuienInvita, hoy)
+        : { anioGratisHasta: quien.anioGratisHasta ?? "", diasGanadosReferidos: quien.diasGanadosReferidos ?? 0, diasAplicados: 0 };
       tx.set(
         quienInvitaRef,
         {

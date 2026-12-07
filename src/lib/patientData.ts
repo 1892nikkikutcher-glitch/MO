@@ -634,6 +634,9 @@ export type ClinicInfo = {
   anioGratisDesde?: string;
   /** Clínica de los primeros lugares de la campaña (para honrarle el precio de fundador al terminar el año). */
   fundador?: boolean;
+  /** Lo que la cuenta dijo ser al registrarse: "consultorio" (1–2 unidades) o "clinica" (3 o más, plan Clínicas). El
+   * año gratis y los días por referidos son solo para consultorios. Lo escribe el servidor al reclamar el año. */
+  tipoCuenta?: "consultorio" | "clinica";
   /** Referidos entre doctores. `codigoReferido` es el código de esta clínica para invitar; `referidoPor` es la
    * clínica que la invitó; `referidoActivado` pasa a true cuando registra su primer paciente y ambas ganan días. */
   codigoReferido?: string;

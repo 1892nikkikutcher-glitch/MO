@@ -21,6 +21,18 @@ function diasEntre(desdeIso: string, hastaIso: string): number {
   return Math.round((b - a) / 86_400_000);
 }
 
+export type TipoCuenta = NonNullable<ClinicInfo["tipoCuenta"]>;
+
+/** Lo que llega del navegador (o del almacenamiento) puede ser cualquier cosa: solo se acepta uno de los dos valores. */
+export function normalizarTipoCuenta(valor: unknown): TipoCuenta | undefined {
+  return valor === "consultorio" || valor === "clinica" ? valor : undefined;
+}
+
+/** El año gratis y los días por referidos son solo para consultorios; el plan de Clínicas (3 o más unidades) no los lleva. */
+export function aplicaBeneficioDeLanzamiento(clinica: Pick<ClinicInfo, "tipoCuenta"> | null | undefined): boolean {
+  return clinica?.tipoCuenta !== "clinica";
+}
+
 type ConAnioGratis = Pick<ClinicInfo, "anioGratisHasta">;
 
 /** true mientras la fecha de término del año gratis no haya pasado (el último día cuenta completo). */

@@ -4,7 +4,10 @@ import { useEffect, useRef } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
 import { auth } from "@/lib/firebase";
 import { CAMPANA_ANIO_GRATIS } from "@/lib/planesConfig";
-import { normalizarCodigoReferido } from "@/lib/anioGratis";
+import { aplicaBeneficioDeLanzamiento, normalizarCodigoReferido, normalizarTipoCuenta } from "@/lib/anioGratis";
+
+/** Clave donde la pantalla de entrada guarda lo que eligió quien se registra: "consultorio" o "clinica". */
+export const CLAVE_TIPO_CUENTA = "mo:tipoCuenta";
 
 /** Clave donde la pantalla de entrada guarda el código de referido de quien llegó por una invitación (?ref=). */
 export const CLAVE_CODIGO_REFERIDO = "mo:codigoReferido";
@@ -70,9 +73,17 @@ export default function GestorAnioGratis() {
     }
 
     // 2) Año gratis.
-    if (CAMPANA_ANIO_GRATIS.activa && !yaIntento.current.reclamo && !clinicInfo.anioGratisHasta) {
+    // Solo consultorios: una cuenta ya registrada como clínica (plan Clínicas) no lo reclama.
+    if (CAMPANA_ANIO_GRATIS.activa && !yaIntento.current.reclamo && !clinicInfo.anioGratisHasta && aplicaBeneficioDeLanzamiento(clinicInfo)) {
       yaIntento.current.reclamo = true;
-      llamar("/api/cuenta/reclamar-anio-gratis").catch(() => {
+      // Lo que eligió al registrarse en este navegador; sin esa elección (cuenta anterior o de otro equipo) se trata como consultorio.
+      let tipoCuenta: string | undefined;
+      try {
+        tipoCuenta = normalizarTipoCuenta(localStorage.getItem(CLAVE_TIPO_CUENTA));
+      } catch {
+        tipoCuenta = undefined;
+      }
+      llamar("/api/cuenta/reclamar-anio-gratis", { tipoCuenta }).catch(() => {
         yaIntento.current.reclamo = false;
       });
     }

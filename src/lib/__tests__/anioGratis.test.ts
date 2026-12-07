@@ -12,6 +12,24 @@ import {
   tieneAccesoSinPagar,
 } from "../anioGratis";
 import { REFERIDOS } from "../planesConfig";
+import { aplicaBeneficioDeLanzamiento, normalizarTipoCuenta } from "../anioGratis";
+
+describe("beneficio de lanzamiento solo para consultorios", () => {
+  it("solo acepta los dos tipos de cuenta y descarta cualquier otra cosa", () => {
+    expect(normalizarTipoCuenta("consultorio")).toBe("consultorio");
+    expect(normalizarTipoCuenta("clinica")).toBe("clinica");
+    for (const raro of ["Clinica", "clínica", "", null, undefined, 3, {}]) {
+      expect(normalizarTipoCuenta(raro)).toBeUndefined();
+    }
+  });
+
+  it("una cuenta de clínica no lo recibe; consultorio y cuentas que nunca lo declararon, sí", () => {
+    expect(aplicaBeneficioDeLanzamiento({ tipoCuenta: "clinica" })).toBe(false);
+    expect(aplicaBeneficioDeLanzamiento({ tipoCuenta: "consultorio" })).toBe(true);
+    expect(aplicaBeneficioDeLanzamiento({})).toBe(true);
+    expect(aplicaBeneficioDeLanzamiento(null)).toBe(true);
+  });
+});
 
 describe("año gratis vigente", () => {
   it("vale hasta el último día inclusive y vence al día siguiente", () => {
