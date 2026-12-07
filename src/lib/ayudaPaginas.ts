@@ -314,7 +314,7 @@ export const ayudaPaginas: Record<string, AyudaPagina> = {
     puntos: [],
   },
   planes: {
-    titulo: "Planes",
+    titulo: "Mi suscripción MO",
     resumen: "El plan de suscripción de MO que tiene contratado tu clínica.",
     puntos: [],
   },

@@ -46,7 +46,7 @@ export const PALABRAS_CLAVE: Record<string, string> = {
   "reportes-graficas": "graficas estadisticas",
   "reportes-bitacora-citas": "historial cambios de citas auditoria",
   "reportes-recordatorios": "avisos whatsapp recordar citas",
-  "reportes-procedimientos": "tratamientos realizados cuantos",
+  "reportes-procedimientos": "procedimientos realizados tratamientos cuantos ranking",
   "administracion-colaboradores": "colaboradores usuarios accesos permisos roles invitar claudia asistente recepcion cirujano dentista cuentas personal equipo",
   "administracion-perfil": "medicos recetas cedula profesional firma especialista especialidad logo escuela datos del doctor",
   "administracion-consultorio": "clinica consultorio datos direccion logo ciudad nombre administrador encabezado",
@@ -74,7 +74,7 @@ export const PALABRAS_CLAVE: Record<string, string> = {
   "campanas-salud": "campanas de salud jornadas brigadas revisiones gratuitas prevencion comunidad escuelas",
   inventario: "inventario existencias instrumental material equipo muebles consumibles insumos almacen stock",
   contrasena: "cambiar contrasena seguridad clave acceso",
-  planes: "plan suscripcion pago prueba precio",
+  planes: "planes plan suscripcion mi suscripcion pago prueba precio",
 };
 
 /** Palabras que no ayudan a encontrar nada ("dónde está lo de los colaboradores"). */

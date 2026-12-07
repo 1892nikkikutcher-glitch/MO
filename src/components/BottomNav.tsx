@@ -187,8 +187,6 @@ export const navItems = [
       { id: "reportes-evaluacion-semanal", label: "Evaluación semanal" },
       { id: "reportes-presupuestos", label: "Presupuestos" },
       { id: "reportes-saldos-pendientes", label: "Saldos pendientes" },
-      { id: "reportes-aviso-privacidad", label: "Aviso de privacidad" },
-      { id: "reportes-aseguradoras", label: "Aseguradoras" },
       { id: "reportes-ots", label: "OTs" },
       { id: "reportes-graficas", label: "Gráficas" },
       { id: "reportes-bitacora-citas", label: "Bitácora citas" },
@@ -197,7 +195,7 @@ export const navItems = [
       { id: "reportes-corte-diario", label: "Corte diario" },
       { id: "reportes-seguimiento-asistencia", label: "Seguimiento asistencia" },
       { id: "reportes-recordatorios", label: "Recordatorios" },
-      { id: "reportes-procedimientos", label: "Procedimientos" },
+      { id: "reportes-procedimientos", label: "Procedimientos realizados" },
       { id: "reportes-cp", label: "C.P." },
       { id: "reportes-domiciliacion", label: "Domiciliación" },
     ],
@@ -223,6 +221,8 @@ export const navItems = [
       { id: "administracion-comisiones", label: "Comisiones" },
       { id: "administracion-medicos-pacientes", label: "Médicos vs pacientes" },
       { id: "administracion-medicamentos", label: "Medicamentos" },
+      // Ya no son reportes: son un directorio y un documento. Conservan su id de siempre (reportes-…) para no romper permisos, ayuda ni búsqueda.
+      { id: "reportes-aseguradoras", label: "Aseguradoras" },
       { id: "administracion-marketing", label: "Marketing" },
       { id: "administracion-formatos-whatsapp", label: "Formatos WhatsApp" },
       { id: "administracion-catalogos", label: "Catálogos" },
@@ -232,6 +232,7 @@ export const navItems = [
       { id: "administracion-colaboradores", label: "Colaboradores" },
       { id: "administracion-contrato-ortodoncia", label: "Contrato de Ortodoncia" },
       { id: "administracion-consentimientos", label: "Consentimientos Informados" },
+      { id: "reportes-aviso-privacidad", label: "Aviso de privacidad" },
     ],
   },
   {
@@ -353,7 +354,7 @@ export const navItems = [
   },
   {
     id: "planes",
-    label: "Planes",
+    label: "Mi suscripción MO",
     // Con MO gratis (planesConfig.ts) el menú lleva un candado: la hoja de planes
     // se achica arriba a la izquierda y el candado va abajo a la derecha.
     icon: MO_ES_GRATIS ? (
