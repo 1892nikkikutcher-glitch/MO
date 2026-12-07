@@ -1459,6 +1459,7 @@ export default function Expediente({
         historiaTemplate: historiaClinicaTemplate,
         historiaRespuestas: historiaClinicaPorPaciente[patient.id] ?? respuestasVacias,
         notas: notasEvolucionPorPaciente[patient.id] ?? [],
+        recursos,
         citas,
         presupuestos,
         pagos,

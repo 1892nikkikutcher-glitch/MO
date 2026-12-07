@@ -2,10 +2,12 @@ import { ConstructorPdf, dineroPdf, fechaPdf, nombreArchivoPdf } from "./pdfDocu
 import {
   calcularEdadDetallada,
   computeTratamientosPendientes,
+  identidadDoctorDe,
   type CitaAgenda,
   type DevolucionPago,
   type Pago,
   type Patient,
+  type Recurso,
   type SavedBudget,
 } from "./patientData";
 import {
@@ -14,9 +16,11 @@ import {
   type HistoriaClinicaTemplate,
   type RespuestasHistoriaClinica,
 } from "./historiaClinica";
-import { esNotaAdministrativa, esNotaV2, type NotaEvolucionAny } from "./notasEvolucion";
+import { elaboracionDeNota, esNotaAdministrativa, esNotaV2, textoElaboracionNota, type NotaEvolucionAny } from "./notasEvolucion";
 
 export type DatosExpedientePdf = {
+  /** Médicos de la clínica: para poner la cédula en las notas firmadas antes de que la nota la guardara. */
+  recursos?: Recurso[];
   patient: Patient;
   clinicaNombre: string;
   /** Médico que lleva al paciente (el asignado, o el de su próxima cita). */
@@ -48,19 +52,25 @@ function edadTexto(birthDate: string): string {
 }
 
 /** Lo que queda escrito en una nota, sea del formato nuevo, del anterior (PSOAP) o administrativa. */
-export function resumenDeNota(nota: NotaEvolucionAny): { fecha: string; medico: string; estado: string; texto: string } {
+export function resumenDeNota(
+  nota: NotaEvolucionAny,
+  recursos: Recurso[] = []
+): { fecha: string; medico: string; estado: string; texto: string } {
   if (esNotaAdministrativa(nota)) {
     const partes = [nota.motivo, nota.notaLibre].filter((t) => t && String(t).trim());
     return { fecha: nota.creadoEn.slice(0, 10), medico: "", estado: "Nota administrativa", texto: partes.join(". ") };
   }
   if (esNotaV2(nota)) {
     const ind = nota.indicaciones;
+    // NOM-004: cada nota firmada dice quién la elaboró (nombre, cédula) y cuándo se firmó.
+    const elaboracion = elaboracionDeNota(nota, identidadDoctorDe(nota.encabezado.medico, recursos));
     const partes = [
       nota.narrativa?.texto?.trim(),
       ind?.pronostico ? `Pronóstico: ${ind.pronostico}` : "",
       ind?.tratamientoPendiente ? `Tratamiento pendiente: ${ind.tratamientoPendiente}` : "",
       ind?.proximoProcedimiento ? `Próximo procedimiento: ${ind.proximoProcedimiento}` : "",
-      ...(nota.aclaraciones ?? []).map((a) => `Aclaración: ${(a as { texto?: string }).texto ?? ""}`),
+      ...(nota.aclaraciones ?? []).map((a) => `Aclaración (${a.motivo}): ${a.contenido} — ${a.autorNombre}, ${fechaPdf(a.fecha)}`),
+      elaboracion ? `Elaboró: ${textoElaboracionNota(elaboracion)}` : "",
     ].filter(Boolean);
     return { fecha: nota.creadoEn.slice(0, 10), medico: nota.encabezado.medico, estado: estadoNotaTexto[nota.estado] ?? nota.estado, texto: partes.join("\n") };
   }
@@ -155,7 +165,7 @@ export async function generarExpedientePdf(datos: DatosExpedientePdf): Promise<{
 
   // ----- Notas de evolución -----
   const notas = datos.notas
-    .map(resumenDeNota)
+    .map((n) => resumenDeNota(n, datos.recursos))
     .filter((n) => n.texto.trim() && n.estado !== "Borrador")
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
   pdf.seccion("Notas de evolución");

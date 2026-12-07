@@ -8,10 +8,13 @@
 
 import { useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
+import { identidadDoctorDe } from "@/lib/patientData";
 import {
+  elaboracionDeNota,
   esNotaAdministrativa,
   esNotaV2,
   motivoNotaAdministrativaLabel,
+  textoElaboracionNota,
   type NotaEvolucionAdministrativa,
   type NotaEvolucionAny,
   type NotaEvolucionV2,
@@ -181,6 +184,9 @@ function TarjetaFirmadaV2({ nota, patientId, diagnosticosCatalogo }: { nota: Not
   // si por lo que sea `firmadoEn` todavía no resuelve, cae a la última
   // modificación conocida en vez de dejar la fecha en blanco.
   const fechaGuardado = formatFirmadoEn(nota.firmadoEn) ?? formatFechaHora(nota.actualizadoEn);
+  // Quién elaboró la nota (NOM-004): lo congelado al firmar; en notas anteriores, la identidad actual del médico.
+  const { recursos } = usePatientData();
+  const elaboracion = elaboracionDeNota(nota, identidadDoctorDe(nota.encabezado.medico, recursos));
   return (
     <div className="rounded-2xl border border-edge/10 bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink/40">
@@ -218,6 +224,14 @@ function TarjetaFirmadaV2({ nota, patientId, diagnosticosCatalogo }: { nota: Not
         <p className="mt-1 whitespace-pre-line text-sm text-ink/70">{narrativaTexto}</p>
       ) : (
         <p className="mt-1 text-sm italic text-ink/40">Esta nota no tiene contenido adicional capturado.</p>
+      )}
+      {elaboracion && (
+        <p className="mt-3 border-t border-edge/10 pt-2 text-xs text-ink/50">
+          <span className="font-medium text-ink/70">Elaboró:</span> {textoElaboracionNota(elaboracion)}
+          {!elaboracion.cedulaProfesional && !elaboracion.congelada && (
+            <span className="block text-warning">Captura la cédula del médico en Administración → Médicos y Recetas para que aparezca en sus notas.</span>
+          )}
+        </p>
       )}
       {nota.aclaraciones.length > 0 && (
         <div className="mt-3 space-y-2 border-t border-edge/10 pt-2">

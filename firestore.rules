@@ -43,6 +43,44 @@ service cloud.firestore {
         && allPaths[2] in ['historiaClinica', 'notasEvolucion', 'diagnosticos', 'planTratamiento', 'recetas', 'comparativas', 'fotos'];
     }
 
+    // NOM-004 (expediente clínico): una nota de evolución FIRMADA no se altera ni se borra, ni siquiera por el dueño
+    // de la cuenta. Antes esto lo hacía solo la pantalla; con el comodín de abajo el dueño podía reescribirla llamando
+    // a la base directamente. Por eso el comodín excluye esta ruta y el bloque de notasEvolucion (más abajo) vuelve a
+    // dar acceso al dueño, ahora con las reglas de sellado.
+    // OJO: la ruta se lee de `request.path` convertida a texto. El comodín `allPaths` es un Path y NO admite `.size()`
+    // (da error de evaluación, que dentro de un `&&` bloquearía TODA la escritura del dueño); `allPaths[2]` tampoco
+    // sirve porque falla en rutas cortas. Probado en el emulador.
+    function esRutaNotaEvolucion() {
+      return string(request.path).matches('.*/documents/users/[^/]+/pacientes/[^/]+/notasEvolucion/[^/]+');
+    }
+    // Firmada o firmada con aclaración = documento sellado. Las notas anteriores (sin `estado`), los borradores y las
+    // administrativas no cuentan como selladas.
+    function notaSellada(datos) {
+      return datos.get('estado', '') in ['firmada', 'con_aclaracion'];
+    }
+    // Qué cambio se acepta sobre una nota que YA existe.
+    //  - Aún sin sellar: cualquier edición, y puede sellarse SOLO como 'firmada', por quien está firmando y con el
+    //    instante real del servidor (no se puede inventar la fecha ni firmar a nombre de otro).
+    //  - Ya sellada: únicamente agregar aclaraciones al final (las anteriores quedan idénticas); nada más cambia.
+    function aclaracionesSoloCrecen(antes, despues) {
+      let previas = antes.get('aclaraciones', []);
+      let nuevas = despues.get('aclaraciones', []);
+      // Con 0 previas no hay nada que conservar (y recortar [0:0] da error de índice); con más, las primeras n
+      // deben ser idénticas y debe haber al menos una nueva.
+      return nuevas.size() > previas.size()
+        && (previas.size() == 0 || nuevas[0:previas.size()] == previas);
+    }
+    function cambioDeNotaValido(antes, despues) {
+      return !notaSellada(antes)
+        ? (!notaSellada(despues)
+            || (despues.get('estado', '') == 'firmada'
+                && despues.get('firmadoPorUid', '') == request.auth.uid
+                && despues.get('firmadoEn', null) == request.time))
+        : (despues.diff(antes).affectedKeys().hasOnly(['aclaraciones', 'estado', 'actualizadoEn'])
+            && despues.get('estado', '') == 'con_aclaracion'
+            && aclaracionesSoloCrecen(antes, despues));
+    }
+
     // ACCESO TOTAL AL SILO DEL USUARIO (arquitectura actual, sin cambios)
     // Esta regla otorga permisos absolutos de lectura y escritura al dueño de la cuenta
     // en todas las profundidades de sus colecciones. Se conserva intacta: todos los
@@ -61,6 +99,7 @@ service cloud.firestore {
       // nada de verdad — pero la regla ya está viva, lista para cuando
       // exista el primer documento migrado.
       allow write: if signedIn() && request.auth.uid == userId
+        && !esRutaNotaEvolucion()
         && (!esRutaClinicaCompartible(allPaths) || escrituraClinicaLocalPermitida(userId, allPaths[1]));
     }
 
@@ -271,10 +310,18 @@ service cloud.firestore {
       allow create, update: if isActiveMember(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
       allow delete: if puedeBorrar(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
     }
+    // Notas de evolución: el dueño de la cuenta (que el comodín de arriba ya no cubre aquí) y los miembros activos
+    // escriben; una nota firmada solo admite aclaraciones y nadie la borra (NOM-004: se conserva el expediente).
     match /users/{ownerId}/pacientes/{patientId}/notasEvolucion/{notaId} {
       allow read: if isActiveMember(ownerId);
-      allow create, update: if isActiveMember(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
-      allow delete: if puedeBorrar(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
+      allow create: if signedIn() && (request.auth.uid == ownerId || isActiveMember(ownerId))
+        && escrituraClinicaLocalPermitida(ownerId, patientId);
+      allow update: if signedIn() && (request.auth.uid == ownerId || isActiveMember(ownerId))
+        && escrituraClinicaLocalPermitida(ownerId, patientId)
+        && cambioDeNotaValido(resource.data, request.resource.data);
+      allow delete: if signedIn() && (request.auth.uid == ownerId || puedeBorrar(ownerId))
+        && escrituraClinicaLocalPermitida(ownerId, patientId)
+        && !notaSellada(resource.data);
     }
     match /users/{ownerId}/pacientes/{patientId}/diagnosticos/{diagnosticoId} {
       allow read: if isActiveMember(ownerId);

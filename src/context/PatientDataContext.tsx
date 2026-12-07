@@ -49,6 +49,7 @@ import {
   horarioInicial,
   perfilDoctorInicial,
   elegirColorDisponible,
+  identidadDoctorDe,
   type ClinicInfo,
   type ClinicInvite,
   type ClinicMember,
@@ -74,6 +75,7 @@ import {
 import {
   esNotaAdministrativa,
   esNotaV2,
+  firmanteParaGuardar,
   notaEvolucionV2Inicial,
   validarNotaParaFirmar,
   type AclaracionNota,
@@ -3087,6 +3089,8 @@ export function PatientDataProvider({
       ...nota,
       estado: "firmada",
       firmadoPorUid: uid,
+      // NOM-004: la nota lleva nombre y cédula de quien la elabora, congelados el día que se firma.
+      firmante: firmanteParaGuardar(nota.encabezado.medico, identidadDoctorDe(nota.encabezado.medico, recursos)),
       firmadoEn: serverTimestamp(),
       actualizadoEn: new Date().toISOString(),
     };

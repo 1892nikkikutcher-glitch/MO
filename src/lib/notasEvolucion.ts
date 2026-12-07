@@ -286,10 +286,78 @@ export type NotaEvolucionV2 = {
   actualizadoEn: string;
   listaParaRevisionEn?: string;
   firmadoPorUid?: string;
+  /** Quién elaboró la nota, congelado al firmar: nombre completo y cédula (NOM-004 pide nombre, cédula y firma de
+   * quien elabora cada nota). Se guarda una copia porque la cédula del médico puede cambiar o capturarse después;
+   * la nota firmada debe seguir diciendo lo que decía el día que se firmó. Ausente en notas firmadas antes de
+   * este campo: ahí se muestra la identidad actual del médico del encabezado (ver `elaboracionDeNota`). */
+  firmante?: FirmanteNota;
   /** Timestamp de servidor real (Firestore serverTimestamp()) — único
    * campo de toda la app que lo usa, escrito una sola vez al firmar. */
   firmadoEn?: unknown;
 };
+
+/** Datos de quien elabora una nota, tal como salen en la nota y en el PDF. Todo menos el nombre es opcional:
+ * "sin cédula capturada" se dice en voz alta en vez de inventarse un dato. */
+export type FirmanteNota = {
+  nombre: string;
+  cedulaProfesional?: string;
+  especialidad?: string;
+};
+
+/** Identidad mínima de un médico de la clínica (la de `identidadDoctorDe`). */
+type IdentidadMedico = { cedulaProfesional?: string; especialidad?: string };
+
+/** El firmante que se congela en la nota al firmarla. Solo guarda las llaves que traen algo (Firestore no acepta
+ * `undefined`). `nombre` es el médico del encabezado; si por lo que sea viene vacío, queda "Sin médico registrado". */
+export function firmanteParaGuardar(nombreMedico: string, identidad: IdentidadMedico): FirmanteNota {
+  const firmante: FirmanteNota = { nombre: nombreMedico.trim() || "Sin médico registrado" };
+  const cedula = identidad.cedulaProfesional?.trim();
+  if (cedula) firmante.cedulaProfesional = cedula;
+  const especialidad = identidad.especialidad?.trim();
+  if (especialidad) firmante.especialidad = especialidad;
+  return firmante;
+}
+
+/** Fecha de firma de una nota como ISO. `firmadoEn` es un Timestamp de Firestore (con `.toDate()`), o falta un
+ * instante después de firmar mientras el servidor lo resuelve: entonces cae a la última modificación conocida. */
+export function fechaFirmaNota(nota: Pick<NotaEvolucionV2, "firmadoEn" | "actualizadoEn">): string {
+  const f = nota.firmadoEn;
+  if (f && typeof f === "object" && "toDate" in f && typeof (f as { toDate: unknown }).toDate === "function") {
+    const d = (f as { toDate: () => Date }).toDate();
+    if (!Number.isNaN(d.getTime())) return d.toISOString();
+  }
+  return nota.actualizadoEn;
+}
+
+export type ElaboracionNota = {
+  nombre: string;
+  cedulaProfesional?: string;
+  especialidad?: string;
+  /** ISO del momento de la firma. */
+  firmadaEn: string;
+  /** true = la identidad es la que se congeló al firmar; false = es la actual del médico (nota anterior a ese campo). */
+  congelada: boolean;
+};
+
+/** Quién elaboró una nota firmada. Usa lo congelado al firmar; en notas anteriores toma la identidad actual del médico
+ * del encabezado (`identidadActual`, de `identidadDoctorDe`). Las notas que aún no se firman no tienen elaboración. */
+export function elaboracionDeNota(nota: NotaEvolucionV2, identidadActual: IdentidadMedico): ElaboracionNota | null {
+  if (nota.estado !== "firmada" && nota.estado !== "con_aclaracion") return null;
+  const firmadaEn = fechaFirmaNota(nota);
+  if (nota.firmante) return { ...nota.firmante, firmadaEn, congelada: true };
+  return { ...firmanteParaGuardar(nota.encabezado.medico, identidadActual), firmadaEn, congelada: false };
+}
+
+/** "Dr. Ana Ruiz · Ced. Prof. 1234567 · Firmada el 05/12/2026 10:32" — o "sin cédula registrada" si falta. */
+export function textoElaboracionNota(e: ElaboracionNota): string {
+  const fecha = new Date(e.firmadaEn);
+  const cuando = Number.isNaN(fecha.getTime())
+    ? ""
+    : `Firmada el ${fecha.toLocaleDateString("es-MX", { day: "2-digit", month: "2-digit", year: "numeric" })} ${fecha.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false })}`;
+  return [e.nombre, e.cedulaProfesional ? `Ced. Prof. ${e.cedulaProfesional}` : "Cédula profesional no registrada", e.especialidad, cuando]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 export function idNota(prefijo: string): string {
   return `${prefijo}${Date.now()}${Math.random().toString(36).slice(2, 8)}`;
