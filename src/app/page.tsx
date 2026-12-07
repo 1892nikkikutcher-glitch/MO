@@ -209,9 +209,9 @@ export default function Home() {
       {hayPromocion && lugares !== null && (
         <section
           aria-label="Promoción: un año gratis para los primeros consultorios"
-          className="mt-8 w-full max-w-md overflow-hidden rounded-3xl bg-[#07124d] text-white shadow-2xl ring-1 ring-white/10"
+          className="mt-8 w-full max-w-md overflow-hidden rounded-2xl border border-edge/10 bg-modal text-ink shadow-2xl"
         >
-          {/* Fondo y letras fijos (azul marino con blanco, como el cartel): se leen igual en tema claro y oscuro. */}
+          {/* Colores del tema (superficie, texto y dorado de la app): se ven bien en claro y oscuro y no desentonan con el resto. */}
           {view === "register" && (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -223,29 +223,30 @@ export default function Home() {
             />
           )}
           <div className="px-6 py-6 text-center">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-white/70">🎁 Promoción de lanzamiento</p>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-ink/60">🎁 Promoción de lanzamiento</p>
             <p className="mt-2 text-3xl font-extrabold leading-tight sm:text-4xl">
               Usa MO
-              <span className="mx-1 inline-block -skew-x-6 rounded-md bg-[#d9001b] px-3 py-0.5">1 año gratis</span>
+              <span className="mx-1 inline-block rounded-md bg-accent/15 px-3 py-0.5 text-accent">1 año gratis</span>
             </p>
 
-            <p className="mt-5 text-6xl font-black leading-none tabular-nums text-[#ffd54a]" aria-live="polite">
+            <p className="mt-5 text-6xl font-black leading-none tabular-nums text-accent" aria-live="polite">
               {lugares}
             </p>
             <p className="mt-1 text-sm font-semibold">
               {lugares === 1 ? "lugar disponible" : "lugares disponibles"} de {CAMPANA_ANIO_GRATIS.cupo}
             </p>
-            <div className="mx-auto mt-3 h-2.5 w-full max-w-xs overflow-hidden rounded-full bg-white/15" role="img" aria-label={`${porcentajeOcupado}% de los lugares ya se ocuparon`}>
-              <div className="h-full rounded-full bg-[#d9001b]" style={{ width: `${Math.max(porcentajeOcupado, 3)}%` }} />
+            <div className="mx-auto mt-3 h-2.5 w-full max-w-xs overflow-hidden rounded-full bg-ink/10" role="img" aria-label={`${porcentajeOcupado}% de los lugares ya se ocuparon`}>
+              <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(porcentajeOcupado, 3)}%` }} />
             </div>
-            <p className="mt-1.5 text-xs text-white/60">Para los primeros {CAMPANA_ANIO_GRATIS.cupo} consultorios en registrarse.{lugares < CAMPANA_ANIO_GRATIS.cupo ? ` ¡Ya se ocuparon ${CAMPANA_ANIO_GRATIS.cupo - lugares}!` : ""}</p>
+            <p className="mt-1.5 text-xs text-ink/50">Para los primeros {CAMPANA_ANIO_GRATIS.cupo} consultorios en registrarse.{lugares < CAMPANA_ANIO_GRATIS.cupo ? ` ¡Ya se ocuparon ${CAMPANA_ANIO_GRATIS.cupo - lugares}!` : ""}</p>
+            <p className="mt-1 text-[11px] text-ink/40">Beneficio para consultorios; no aplica al plan de Clínicas.</p>
 
             {view === "login" && (
               <>
                 <ul className="mx-auto mt-5 max-w-xs space-y-1.5 text-left text-sm font-medium">
                   {["Aumenta tus ingresos", "Organiza tus pendientes", "Ayuda a que tus pacientes regresen a sus citas"].map((t) => (
                     <li key={t} className="flex gap-2">
-                      <span className="font-bold text-[#ff4d63]" aria-hidden>
+                      <span className="font-bold text-success" aria-hidden>
                         ✓
                       </span>
                       {t}
@@ -255,14 +256,14 @@ export default function Home() {
                 <button
                   type="button"
                   onClick={() => switchView("register")}
-                  className="mt-5 w-full rounded-xl bg-[#d9001b] px-4 py-3 text-base font-bold text-white shadow-lg transition-colors hover:bg-[#b80017]"
+                  className="mt-5 w-full rounded-lg bg-accent py-2.5 text-sm font-semibold text-black transition-opacity hover:opacity-90"
                 >
                   Quiero mi año gratis
                 </button>
               </>
             )}
             {llegoPorInvitacion && (
-              <p className="mt-4 rounded-lg bg-white/10 px-3 py-2 text-xs text-white/80">
+              <p className="mt-4 rounded-lg bg-ink/5 px-3 py-2 text-xs text-ink/70">
                 Te invitó un colega: cuando registres tu primer paciente, los dos ganan {REFERIDOS.diasParaElInvitado} días más.
               </p>
             )}
