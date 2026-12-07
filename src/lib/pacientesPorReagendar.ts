@@ -97,5 +97,5 @@ export function mensajeReagendarCita(args: {
   const cuando = Number.isNaN(fecha.getTime()) ? "" : ` del ${DIAS_LARGOS[fecha.getDay()]} ${d} de ${MESES_LARGOS[m - 1]}`;
   const de = args.tratamiento?.trim() ? ` de ${args.tratamiento.trim()}` : "";
   const queSucedio = args.estatus === "No Asistió" ? "no pudimos verte en" : "quedó pendiente";
-  return `${saludo} Tu cita${de}${cuando} ${queSucedio}. ¿Te gustaría reagendarla? Dime qué día y horario te acomoda y lo acomodamos.`;
+  return `${saludo} Tu cita${de}${cuando} ${queSucedio}. ¿Te gustaría reagendarla? Dime qué día y horario te acomoda y lo apartamos.`;
 }

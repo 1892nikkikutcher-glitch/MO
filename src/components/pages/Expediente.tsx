@@ -68,6 +68,7 @@ import {
 } from "@/lib/historiaClinica";
 import { timeToMinutes, toISODate, getMonday, addDays } from "@/lib/agendaHelpers";
 import { fechaISODeReceta, textoHace, ultimaConsultaDe } from "@/lib/ultimaConsulta";
+import { mensajeRecordatorioSemestral, ultimaPrevencionDe } from "@/lib/ultimaPrevencion";
 import { estaVencido, renovarVigencia } from "@/lib/presupuestoVigencia";
 import { generarComparativaPdf } from "@/lib/generarComparativaPdf";
 import type { ComparativaRehabilitacion } from "@/lib/comparativaRehabilitacion";
@@ -1423,6 +1424,13 @@ export default function Expediente({
     recetasLog.filter((r) => r.patientId === patient.id).flatMap((r) => fechaISODeReceta(r) ?? [])
   );
 
+  const ultimaPrevencion = ultimaPrevencionDe({ citas: citasPaciente, notas: notasEvolucionPorPaciente[patient.id] ?? [], hoyISO });
+  // El mensaje se abre en WhatsApp ya escrito: quien lo manda lo revisa y presiona enviar.
+  const recordarLimpiezaSemestral = () => {
+    const texto = mensajeRecordatorioSemestral({ nombrePaciente: patient.name, clinica: clinicInfo?.nombre, ultima: ultimaPrevencion });
+    window.open(urlWhatsApp(patient.phone, texto), "_blank");
+  };
+
   // Flechas del encabezado: navegan al expediente del paciente anterior/
   // siguiente en el orden cronológico de las citas de TODA LA SEMANA en
   // curso (lunes a domingo) — no solo el día de hoy — para poder ir
@@ -1582,6 +1590,43 @@ export default function Expediente({
                     "Aún sin consultas registradas"
                   )}
                 </span>
+                {/* Prevención: cuándo fue su última limpieza o tratamiento preventivo, y un botón para recordarle que conviene cada seis meses. */}
+                <span
+                  title={
+                    ultimaPrevencion
+                      ? `${ultimaPrevencion.nombre} · se toma de ${ultimaPrevencion.origen === "nota" ? "una nota de evolución" : "una cita marcada como Atendida"}`
+                      : "No hay una nota de evolución ni una cita atendida con limpieza, profilaxis, flúor o selladores"
+                  }
+                  className={`whitespace-nowrap rounded-full border px-2.5 py-1 ${
+                    !ultimaPrevencion
+                      ? "border-edge/15 bg-field"
+                      : ultimaPrevencion.nivel === "reciente"
+                        ? "border-edge/15 bg-field"
+                        : ultimaPrevencion.nivel === "revisar"
+                          ? "border-warning/40 bg-warning/10 text-warning"
+                          : "border-danger/40 bg-danger/10 text-danger"
+                  }`}
+                >
+                  🪥{" "}
+                  {ultimaPrevencion ? (
+                    <>
+                      Última limpieza: {formatDate(ultimaPrevencion.fecha)} · {textoHace(ultimaPrevencion)}
+                      {ultimaPrevencion.nivel !== "reciente" && " · toca limpieza"}
+                    </>
+                  ) : (
+                    "Sin limpieza ni tratamiento preventivo registrado"
+                  )}
+                </span>
+                {patient.phone && (
+                  <button
+                    type="button"
+                    onClick={recordarLimpiezaSemestral}
+                    title="Abre WhatsApp con un mensaje que le recuerda por qué conviene la limpieza cada seis meses"
+                    className="whitespace-nowrap rounded-full border border-success/40 bg-success/10 px-2.5 py-1 font-semibold text-success transition-colors hover:bg-success/20"
+                  >
+                    Recordar limpieza semestral
+                  </button>
+                )}
               </div>
 
               <label className="block text-xs text-ink/80">

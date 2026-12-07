@@ -78,7 +78,7 @@ describe("mensajeProponerCita", () => {
       propuesta: { fecha: "2026-10-16", hora: "18:00", etiqueta: "" },
     });
     expect(t).toBe(
-      "Hola Brenda, te escribimos de Sonríe X Todos Dental. Ya toca tu revisión y limpieza dental. ¿Te acomoda el viernes 16 de octubre a las 18:00? Si prefieres otro horario, dime y lo acomodamos."
+      "Hola Brenda, te escribimos de Sonríe X Todos Dental. Ya toca tu revisión y limpieza dental. ¿Te acomoda el viernes 16 de octubre a las 18:00? Si prefieres otro horario, dime y lo apartamos."
     );
   });
 

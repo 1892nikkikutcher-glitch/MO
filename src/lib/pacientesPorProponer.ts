@@ -111,5 +111,5 @@ export function mensajeProponerCita(args: { nombrePaciente: string; clinica?: st
   const [y, m, d] = args.propuesta.fecha.split("-").map(Number);
   const fecha = new Date(y, m - 1, d);
   const texto = `el ${DIAS_LARGOS[fecha.getDay()]} ${d} de ${MESES_LARGOS[m - 1]} a las ${args.propuesta.hora}`;
-  return `${saludo} ${motivo} ¿Te acomoda ${texto}? Si prefieres otro horario, dime y lo acomodamos.`;
+  return `${saludo} ${motivo} ¿Te acomoda ${texto}? Si prefieres otro horario, dime y lo apartamos.`;
 }
