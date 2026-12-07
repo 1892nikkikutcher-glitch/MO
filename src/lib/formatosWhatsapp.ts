@@ -9,7 +9,55 @@ export type FormatosWhatsApp = {
   confirmacionCita: string;
   encuestaSatisfaccion: string;
   reciboPago: string;
+  /** Formatos que la clínica agrega por su cuenta (indicaciones, recordatorio de limpieza, cobranza amable…). Se
+   * envían desde el expediente del paciente. Ausente = todavía no agregó ninguno. */
+  personalizados?: FormatoPersonalizado[];
 };
+
+/** Un formato de WhatsApp propio de la clínica: nombre para reconocerlo y el texto con sus {{marcadores}}. */
+export type FormatoPersonalizado = { id: string; nombre: string; texto: string };
+
+/** Marcadores que se rellenan solos al enviar un formato propio desde el expediente. */
+export const VARIABLES_FORMATO_PERSONALIZADO = [
+  { clave: "clinica", ayuda: "nombre del consultorio" },
+  { clave: "paciente", ayuda: "nombre del paciente" },
+  { clave: "medico", ayuda: "su médico responsable" },
+  { clave: "fecha", ayuda: "la fecha de hoy" },
+] as const;
+
+export const LIMITE_FORMATOS_PERSONALIZADOS = 30;
+
+/** Un formato propio nuevo, con un texto de arranque para que no se vea vacío. */
+export function formatoPersonalizadoNuevo(): FormatoPersonalizado {
+  return {
+    id: `fmt${Date.now()}${Math.random().toString(36).slice(2, 7)}`,
+    nombre: "Formato nuevo",
+    texto: "Hola {{paciente}}, te escribimos de {{clinica}}.\n\n",
+  };
+}
+
+/** Lo que se guarda: sin formatos sin texto ni nombre repetido de más, y con el nombre recortado. Nunca devuelve algo
+ * que Firestore no acepte (sin `undefined`). */
+export function limpiarFormatosPersonalizados(lista: FormatoPersonalizado[] | undefined): FormatoPersonalizado[] {
+  return (lista ?? [])
+    .map((f) => ({ id: f.id, nombre: (f.nombre ?? "").trim().slice(0, 60), texto: f.texto ?? "" }))
+    .filter((f) => f.id && f.texto.trim() !== "")
+    .map((f) => ({ ...f, nombre: f.nombre || "Formato sin nombre" }))
+    .slice(0, LIMITE_FORMATOS_PERSONALIZADOS);
+}
+
+/** Cambia un formato de la lista por id sin tocar los demás. */
+export function conFormatoActualizado(lista: FormatoPersonalizado[] | undefined, formato: FormatoPersonalizado): FormatoPersonalizado[] {
+  const actual = lista ?? [];
+  return actual.some((f) => f.id === formato.id) ? actual.map((f) => (f.id === formato.id ? formato : f)) : [...actual, formato];
+}
+
+/** Marcadores {{...}} que el texto usa y que MO no sabe rellenar (para avisar de una errata como {{pacient}} o de
+ * espacios de más como {{ paciente }}, que tampoco se rellenan). Se devuelven tal como están escritos. */
+export function marcadoresDesconocidos(texto: string, conocidos: readonly string[]): string[] {
+  const usados = Array.from(texto.matchAll(/\{\{([^{}]*)\}\}/g), (m) => m[1]);
+  return Array.from(new Set(usados.filter((u) => !conocidos.includes(u))));
+}
 
 export const formatosWhatsAppInicial: FormatosWhatsApp = {
   confirmacionCita: `¡Hola, qué tal! Escribimos de *{{clinica}}* para confirmar la cita de *{{paciente}}* programada para el día *{{fecha}}* a las *{{hora}}* para *{{procedimiento}}*.

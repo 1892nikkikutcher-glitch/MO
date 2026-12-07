@@ -30,6 +30,8 @@ import { generarPresupuestoTotalPdf } from "@/lib/generarPresupuestoTotalPdf";
 import { abrirVentanaPreviaWhatsapp, enviarPdfPorWhatsapp } from "@/lib/enviarPdfWhatsapp";
 import { generarExpedientePdf } from "@/lib/generarExpedientePdf";
 import { descargarBlob } from "@/lib/pdfDocumento";
+import { formatFechaLarga, renderPlantilla } from "@/lib/formatosWhatsapp";
+import { urlWhatsApp } from "@/lib/avisoWhatsApp";
 import AbrirWhatsAppPrompt from "@/components/AbrirWhatsAppPrompt";
 import AvisoNoCabeEnHoja from "@/components/AvisoNoCabeEnHoja";
 import { slugify } from "@/lib/textoNombre";
@@ -1258,6 +1260,7 @@ export default function Expediente({
     citas,
     recetasLog,
     recursos,
+    formatosWhatsapp,
     puedeVerFinanzas,
     miRol,
     historiaClinicaTemplate,
@@ -1489,6 +1492,24 @@ export default function Expediente({
     window.open(`https://wa.me/${telefono}?text=${encodeURIComponent(texto)}`, "_blank");
   };
 
+  // Formatos de WhatsApp propios de la clínica (Administración → Formatos WhatsApp): se mandan al paciente con sus datos.
+  const formatosPropios = formatosWhatsapp.personalizados ?? [];
+  const enviarFormatoPropio = (formatoId: string) => {
+    const formato = formatosPropios.find((f) => f.id === formatoId);
+    if (!formato) return;
+    const hoy = new Date();
+    const hoyIso = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}-${String(hoy.getDate()).padStart(2, "0")}`;
+    const texto = renderPlantilla(formato.texto, {
+      clinica: clinicInfo?.nombre || "tu consultorio dental",
+      paciente: patient.name,
+      // Sin médico asignado ni cita, "te escribe  de…" quedaría con un hueco.
+      medico: medicoAsignado?.nombre ?? medicoDeCita?.nombre ?? "tu odontólogo(a)",
+      fecha: formatFechaLarga(hoyIso),
+    });
+    // Con la lada de México si el número trae solo los 10 dígitos (wa.me exige el número completo).
+    window.open(urlWhatsApp(patient.phone, texto), "_blank");
+  };
+
   const tabsVisibles = expedienteTabs.filter((tab) => (tab !== "Pagos" || puedeVerFinanzas) && (tab !== "Cashback" || miRol === "admin"));
 
   return (
@@ -1600,6 +1621,23 @@ export default function Expediente({
               <WhatsAppIcon />
               Enviar resumen al paciente
             </button>
+
+            {formatosPropios.length > 0 && (
+              <select
+                value=""
+                onChange={(e) => enviarFormatoPropio(e.target.value)}
+                aria-label="Enviar un formato de WhatsApp al paciente"
+                title="Enviar uno de tus formatos de WhatsApp a este paciente (se editan en Administración → Formatos WhatsApp)"
+                className="rounded-lg border border-success/50 bg-success/10 px-3 py-2 text-xs font-semibold text-success outline-none transition-colors hover:bg-success/20"
+              >
+                <option value="">Enviar formato…</option>
+                {formatosPropios.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.nombre}
+                  </option>
+                ))}
+              </select>
+            )}
 
             <button
               onClick={() => cambiarTab("MO Conecta")}
