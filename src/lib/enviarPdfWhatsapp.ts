@@ -12,6 +12,12 @@ function esMovilConWhatsappEnShareSheet(): boolean {
   return /Android|iPhone|iPod/i.test(navigator.userAgent);
 }
 
+/** Windows con un navegador que permite compartir archivos (Chrome/Edge). En Mac el menú no ofrece WhatsApp (ver arriba). */
+function esWindowsConShareDeArchivos(archivo: File): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /Windows/i.test(navigator.userAgent) && typeof navigator.canShare === "function" && navigator.canShare({ files: [archivo] });
+}
+
 /** Resultado de `enviarPdfPorWhatsapp`. En móvil, el share sheet nativo ya
  * mandó el archivo — no queda nada más que hacer. En escritorio, redirigir
  * automáticamente una pestaña pre-abierta a wa.me resultó NO ser confiable
@@ -83,6 +89,11 @@ export async function enviarPdfPorWhatsapp({
   enlace.download = nombreArchivo;
   enlace.click();
   URL.revokeObjectURL(url);
+
+  // Windows (Chrome/Edge) sí tiene menú de compartir con archivos, y WhatsApp de escritorio aparece en él: el PDF viaja
+  // adjunto sin tener que buscarlo en Descargas. Se deja listo para un toque fresco (el aviso ofrece «Compartir PDF»);
+  // si el menú no sirve, queda el camino de siempre (PDF descargado + chat con el mensaje escrito).
+  if (esWindowsConShareDeArchivos(archivo)) archivoPendienteDeCompartir = archivo;
 
   return { requiereAbrirManualmente: true, waUrl: urlWhatsapp(telefono, caption) };
 }

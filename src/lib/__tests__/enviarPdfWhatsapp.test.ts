@@ -23,6 +23,30 @@ describe("enviar PDF por WhatsApp en escritorio", () => {
   });
 });
 
+describe("enviar PDF por WhatsApp en Windows", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    limpiarArchivoPendiente();
+  });
+  const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0 Safari/537.36";
+  const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15";
+
+  it("deja el PDF listo para «Compartir PDF» y además ofrece abrir el chat", async () => {
+    vi.stubGlobal("document", { createElement: () => ({ click: () => {} }) });
+    vi.stubGlobal("navigator", { userAgent: WINDOWS, canShare: () => true });
+    const r = await enviarPdfPorWhatsapp({ blob: pdf(), nombreArchivo: "Receta.pdf", telefono: "7291322354", caption: "Receta", ventanaPrevia: null });
+    expect(r.requiereAbrirManualmente).toBe(true);
+    expect(archivoPendiente()?.name).toBe("Receta.pdf");
+  });
+
+  it("en Mac no se ofrece el menú de compartir (no incluye WhatsApp)", async () => {
+    vi.stubGlobal("document", { createElement: () => ({ click: () => {} }) });
+    vi.stubGlobal("navigator", { userAgent: MAC, canShare: () => true });
+    await enviarPdfPorWhatsapp({ blob: pdf(), nombreArchivo: "Receta.pdf", caption: "Receta", ventanaPrevia: null });
+    expect(archivoPendiente()).toBeNull();
+  });
+});
+
 describe("enviar PDF por WhatsApp en iPhone", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

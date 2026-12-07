@@ -294,11 +294,11 @@ export default function Contabilidad() {
         </div>
       )}
 
-      {/* Indicadores empresariales del mes (finanzas y operación). */}
-      <IndicadoresNegocio />
-
       {/* La Regla de sobres: cómo se reparten los ingresos por periodo (la misma que se ve en el Inicio). */}
       <FondosFinancieros />
+
+      {/* Indicadores empresariales del mes (finanzas y operación). */}
+      <IndicadoresNegocio />
 
       {puedeVerFinanzas && (
         <div>

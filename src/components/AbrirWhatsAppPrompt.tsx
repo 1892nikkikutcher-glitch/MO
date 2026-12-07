@@ -37,22 +37,41 @@ export default function AbrirWhatsAppPrompt({ waUrl, onCerrar, mensaje }: { waUr
     }
   };
 
+  // En escritorio el PDF ya se descargó y el menú de compartir es una opción más; en celular es el único camino.
+  const esEscritorio = typeof navigator !== "undefined" && !/Android|iPhone|iPod/i.test(navigator.userAgent);
+
   const textoPorDefecto = archivo
     ? fallo
       ? "No se pudo abrir el menú de compartir: el PDF se descargó. Abre WhatsApp y adjúntalo desde tus archivos."
-      : "La receta ya está lista. Toca «Compartir PDF» y elige WhatsApp."
+      : esEscritorio
+        ? "El PDF ya está listo. Toca «Compartir PDF» y elige WhatsApp para mandarlo adjunto (también se descargó, por si prefieres adjuntarlo tú)."
+        : "La receta ya está lista. Toca «Compartir PDF» y elige WhatsApp."
     : "El PDF ya se descargó. Abre WhatsApp, pulsa «+» → Documento y adjúntalo (el mensaje ya va escrito). Ábrelo una sola vez: si lo abres de nuevo, el texto se repite.";
 
   return (
     <div className="fixed inset-x-0 bottom-24 z-50 mx-auto flex w-full max-w-md items-center gap-3 rounded-xl border border-success/40 bg-modal-solid px-4 py-3 shadow-[0_8px_30px_-10px_rgba(0,0,0,0.6)]">
       <p className="flex-1 text-xs text-ink/70">{mensaje ?? textoPorDefecto}</p>
       {archivo && !fallo ? (
-        <button
-          onClick={compartir}
-          className="shrink-0 rounded-lg border border-success/50 bg-success/10 px-3 py-1.5 text-xs font-semibold text-success transition-colors hover:bg-success/20"
-        >
-          Compartir PDF
-        </button>
+        <>
+          <button
+            onClick={compartir}
+            className="shrink-0 rounded-lg border border-success/50 bg-success/10 px-3 py-1.5 text-xs font-semibold text-success transition-colors hover:bg-success/20"
+          >
+            Compartir PDF
+          </button>
+          {esEscritorio && (
+            <a
+              href={waUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={cerrar}
+              title="Abre el chat con el mensaje escrito; adjunta el PDF con «+» → Documento"
+              className="shrink-0 rounded-lg border border-edge/20 px-3 py-1.5 text-xs font-semibold text-ink/70 transition-colors hover:bg-surface"
+            >
+              Abrir chat
+            </a>
+          )}
+        </>
       ) : (
         <a
           href={waUrl}
