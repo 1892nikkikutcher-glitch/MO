@@ -12,6 +12,8 @@
  *
  * Las marcas a mano se guardan en `patient.flujoFormatos` ({ clave: "AAAA-MM-DD" | "na" }). */
 
+import { ETIQUETA_DOCUMENTO_FIRMADO } from "./documentosPaciente";
+
 export type EtapaFlujo =
   | "Admisión"
   | "Historia clínica y diagnóstico"
@@ -93,6 +95,9 @@ export type DatosFlujoFormatos = {
     /** Marcas a mano: clave → "AAAA-MM-DD" (realizado ese día) o "na" (no aplica). */
     flujoFormatos?: Record<string, string>;
   };
+  /** Papeles firmables cuya foto firmada ya está en Fotografías → Documentos: clave → "AAAA-MM-DD" de la más reciente
+   * (ver `documentosFirmadosPorClave`). */
+  documentosFirmados?: Record<string, string>;
   tieneIne: boolean;
   historiaClinicaCapturada: boolean;
   diagnosticos: number;
@@ -113,6 +118,10 @@ export type FilaFlujo = {
   detalle?: string;
   /** Fecha ISO de la marca a mano, si la hay. */
   marcadoEl?: string;
+  /** Fecha ISO de la foto del papel firmado guardada en el expediente, si la hay. */
+  firmadoEl?: string;
+  /** El papel se firma a mano y se guarda como foto (consentimientos, acuerdos…): sirve para saber si falta la copia. */
+  firmable?: boolean;
 };
 
 export type ResumenFlujo = {
@@ -185,15 +194,21 @@ export function calcularFlujoFormatos(datos: DatosFlujoFormatos): { filas: FilaF
   const filas = FORMATOS_FLUJO.map((formato): FilaFlujo => {
     if (formato.modo === "proximamente") return { formato, estado: "proximamente" };
 
+    const firmable = formato.modo === "manual" && !!formato.documento && formato.documento in ETIQUETA_DOCUMENTO_FIRMADO;
+    const firmadoEl = firmable ? datos.documentosFirmados?.[formato.documento!] : undefined;
+    const copia = { firmable, ...(firmadoEl ? { firmadoEl } : {}) };
+
     const marca = marcas[formato.clave];
-    if (marca === "na" && formato.siAplica) return { formato, estado: "noAplica" };
-    if (marca && ISO.test(marca)) return { formato, estado: "hecho", marcadoEl: marca };
+    if (marca === "na" && formato.siAplica) return { formato, estado: "noAplica", ...copia };
+    if (marca && ISO.test(marca)) return { formato, estado: "hecho", marcadoEl: marca, ...copia };
+    // La foto del papel firmado ya dice que se hizo: no hace falta marcarlo a mano.
+    if (firmadoEl) return { formato, estado: "hecho", detalle: "Firmado: copia guardada en Fotografías → Documentos.", ...copia };
 
     if (formato.modo === "auto") {
       const { estado, detalle } = evaluarAuto(formato.clave, datos);
       return { formato, estado, detalle };
     }
-    return { formato, estado: "pendiente" };
+    return { formato, estado: "pendiente", ...copia };
   });
 
   const aplicables = filas.filter((f) => f.estado !== "noAplica" && f.estado !== "proximamente");
@@ -205,6 +220,25 @@ export function calcularFlujoFormatos(datos: DatosFlujoFormatos): { filas: FilaF
       aplicables: aplicables.length,
       porcentaje: aplicables.length === 0 ? 0 : Math.round((hechos / aplicables.length) * 100),
     },
+  };
+}
+
+export type ResumenFirmados = {
+  /** Papeles firmables que aplican a este paciente. */
+  aplicables: number;
+  /** Los que ya tienen la foto del papel firmado. */
+  conCopia: number;
+  /** Títulos de los que no tienen foto: los que faltan y los que se marcaron a mano sin subir la copia. */
+  sinCopia: string[];
+};
+
+/** Cuántos papeles firmados tienen su copia en el expediente. Lo "No aplica" no cuenta. */
+export function resumenDocumentosFirmados(filas: FilaFlujo[]): ResumenFirmados {
+  const firmables = filas.filter((f) => f.firmable && f.estado !== "noAplica");
+  return {
+    aplicables: firmables.length,
+    conCopia: firmables.filter((f) => f.firmadoEl).length,
+    sinCopia: firmables.filter((f) => !f.firmadoEl).map((f) => f.formato.titulo),
   };
 }
 

@@ -3,6 +3,7 @@ import {
   calcularFlujoFormatos,
   conMarcaFormato,
   FORMATOS_FLUJO,
+  resumenDocumentosFirmados,
   type DatosFlujoFormatos,
 } from "../flujoFormatos";
 
@@ -92,6 +93,53 @@ describe("flujoFormatos", () => {
     const fila = calcularFlujoFormatos(marcado).filas.find((f) => f.formato.clave === "avisoPrivacidad")!;
     expect(fila.estado).toBe("hecho");
     expect(fila.marcadoEl).toBe("2026-11-19");
+  });
+
+  it("la foto del papel firmado marca el formato sola, con su fecha, sin marcarlo a mano", () => {
+    const datos = { ...vacio, documentosFirmados: { consentimientoOrtodoncia: "2026-11-05" } };
+    const fila = calcularFlujoFormatos(datos).filas.find((f) => f.formato.clave === "consentimientoOrtodoncia")!;
+    expect(fila.estado).toBe("hecho");
+    expect(fila.firmadoEl).toBe("2026-11-05");
+    expect(fila.marcadoEl).toBeUndefined();
+    // Los demás siguen pendientes.
+    expect(estadoDe(datos, "avisoPrivacidad")).toBe("pendiente");
+  });
+
+  it('"No aplica" gana sobre la foto firmada y saca el papel del resumen', () => {
+    const datos = {
+      ...vacio,
+      paciente: { flujoFormatos: { consentimientoOrtodoncia: "na" } },
+      documentosFirmados: { consentimientoOrtodoncia: "2026-11-05" },
+    };
+    const { filas } = calcularFlujoFormatos(datos);
+    expect(filas.find((f) => f.formato.clave === "consentimientoOrtodoncia")!.estado).toBe("noAplica");
+    const aplicables = resumenDocumentosFirmados(filas).aplicables;
+    expect(aplicables).toBe(resumenDocumentosFirmados(calcularFlujoFormatos(vacio).filas).aplicables - 1);
+  });
+
+  it("el resumen de firmados cuenta las copias y avisa cuáles faltan, incluidos los marcados a mano sin foto", () => {
+    const datos = {
+      ...vacio,
+      paciente: { flujoFormatos: { avisoPrivacidad: "2026-11-19" } },
+      documentosFirmados: { consentimiento: "2026-11-20" },
+    };
+    const { filas } = calcularFlujoFormatos(datos);
+    const r = resumenDocumentosFirmados(filas);
+    expect(r.conCopia).toBe(1);
+    // El aviso está "realizado" por marca, pero sin copia: se sigue pidiendo la foto.
+    expect(estadoDe(datos, "avisoPrivacidad")).toBe("hecho");
+    expect(r.sinCopia).toContain("Aviso de privacidad");
+    expect(r.sinCopia).not.toContain("Carta de consentimiento informado general");
+    expect(r.sinCopia.length).toBe(r.aplicables - 1);
+  });
+
+  it("solo los papeles que se firman a mano son firmables (no los que MO ya guarda)", () => {
+    const { filas } = calcularFlujoFormatos(vacio);
+    const firmables = filas.filter((f) => f.firmable).map((f) => f.formato.clave);
+    expect(firmables).toContain("consentimiento");
+    expect(firmables).toContain("acuerdoPago");
+    expect(firmables).not.toContain("receta");
+    expect(firmables).not.toContain("carnetPaciente");
   });
 
   it('"No aplica" saca el formato del avance, pero solo en los que son "si aplica"', () => {

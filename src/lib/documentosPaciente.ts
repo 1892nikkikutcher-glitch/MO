@@ -4,17 +4,55 @@
 
 import { limpiarNotaRadiografia } from "./radiografias";
 
+/** Los papeles que se imprimen desde Documentos y se firman a mano (NOM-004: el consentimiento firmado debe quedar en el
+ * expediente). La clave es la misma que usa el Flujo de formatos (`FormatoFlujo.documento`); el valor es el tipo con el
+ * que se guarda la foto del papel ya firmado. Así MO sabe qué documento es y lo marca solo como realizado. */
+export const ETIQUETA_DOCUMENTO_FIRMADO = {
+  avisoPrivacidad: "Aviso de privacidad firmado",
+  consentimientoUsoImagen: "Uso de imagen firmado",
+  consentimiento: "Consentimiento informado general firmado",
+  acuerdoPago: "Acuerdo de pago firmado",
+  contratoServicios: "Contrato de servicios firmado",
+  consentimientoOrtodoncia: "Consentimiento de ortodoncia firmado",
+  consentimientoCirugiaBucal: "Consentimiento de cirugía bucal firmado",
+  consentimientoEndodoncia: "Consentimiento de endodoncia firmado",
+  consentimientoOdontopediatria: "Consentimiento de odontopediatría firmado",
+  consentimientoProtesisDental: "Consentimiento de prótesis dental firmado",
+  consentimientoConclusionOrtodoncia: "Conclusión de ortodoncia firmada",
+  consentimientoConformidadProtesis: "Conformidad de prótesis firmada",
+  hojaAltaEgreso: "Hoja de alta o egreso firmada",
+  // El contrato de ortodoncia se firma desde el expediente (pestaña Consentimientos Informados), no desde Documentos.
+  contratoOrtodoncia: "Contrato de ortodoncia firmado",
+} as const;
+
+export type ClaveDocumentoFirmado = keyof typeof ETIQUETA_DOCUMENTO_FIRMADO;
+
 export const TIPOS_DOCUMENTO = [
   "Estudio de laboratorio",
   "Receta o indicaciones",
   "Referencia o interconsulta",
+  // Genérico, de antes de que cada consentimiento tuviera su tipo: se conserva para las fotos ya subidas.
   "Consentimiento firmado",
+  ...Object.values(ETIQUETA_DOCUMENTO_FIRMADO),
   "Resumen médico",
   "Otro",
 ] as const;
 export type TipoDocumento = (typeof TIPOS_DOCUMENTO)[number];
 
 type ConDetalles = { tipo?: string; nota?: string };
+
+/** Para cada papel firmable, la fecha (AAAA-MM-DD) de la foto firmada más reciente. Los que no tienen foto no aparecen. */
+export function documentosFirmadosPorClave(documentos: (ConDetalles & { fecha: string })[]): Record<string, string> {
+  const resultado: Record<string, string> = {};
+  for (const [clave, etiqueta] of Object.entries(ETIQUETA_DOCUMENTO_FIRMADO)) {
+    const fechas = documentos
+      .filter((d) => d.tipo === etiqueta)
+      .map((d) => (d.fecha ?? "").slice(0, 10))
+      .filter((f) => /^\d{4}-\d{2}-\d{2}$/.test(f));
+    if (fechas.length > 0) resultado[clave] = fechas.sort().at(-1)!;
+  }
+  return resultado;
+}
 
 export function esTipoDocumento(valor: unknown): valor is TipoDocumento {
   return typeof valor === "string" && (TIPOS_DOCUMENTO as readonly string[]).includes(valor);

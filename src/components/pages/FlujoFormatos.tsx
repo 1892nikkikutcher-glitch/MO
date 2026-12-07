@@ -7,9 +7,11 @@ import {
   calcularFlujoFormatos,
   conMarcaFormato,
   ETAPAS_FLUJO,
+  resumenDocumentosFirmados,
   type EstadoFormato,
   type FilaFlujo,
 } from "@/lib/flujoFormatos";
+import { documentosFirmadosPorClave } from "@/lib/documentosPaciente";
 import { formatFechaCita, type Patient } from "@/lib/patientData";
 
 const estadoVisual: Record<EstadoFormato, { texto: string; clase: string }> = {
@@ -52,6 +54,7 @@ export default function FlujoFormatos({
 
   const { filas, resumen } = calcularFlujoFormatos({
     paciente: patient,
+    documentosFirmados: documentosFirmadosPorClave(fotosPorPaciente[patient.id]?.documentos ?? []),
     tieneIne: !!fotosPorPaciente[patient.id]?.ineFrente,
     historiaClinicaCapturada:
       !!historia && (Object.keys(historia.porPregunta ?? {}).length > 0 || (historia.alergias ?? "").trim().length > 0),
@@ -65,6 +68,8 @@ export default function FlujoFormatos({
     encuestasEnviadas: encuestasDelPaciente.length,
     encuestasRespondidas: encuestasDelPaciente.filter((e) => e.respondidaEn).length,
   });
+
+  const firmados = resumenDocumentosFirmados(filas);
 
   const marcar = (clave: string, valor: string | null) => {
     updatePatient(patient.id, { flujoFormatos: conMarcaFormato(patient.flujoFormatos, clave, valor) });
@@ -110,6 +115,22 @@ export default function FlujoFormatos({
           firman a mano se marcan aquí cuando los tengas. Lo que no aplica a este paciente se puede marcar como "No aplica"
           y deja de contar.
         </p>
+        {firmados.aplicables > 0 && (
+          <div className="mt-3 rounded-lg border border-edge/10 bg-ink/5 px-3 py-2 text-xs text-ink/70">
+            <p>
+              <span className="font-semibold text-ink">
+                {firmados.conCopia} de {firmados.aplicables}
+              </span>{" "}
+              papeles firmados tienen su copia guardada en el expediente (NOM-004).
+            </p>
+            {firmados.sinCopia.length > 0 && (
+              <p className="mt-1 text-ink/50">
+                Falta la foto de: {firmados.sinCopia.join("; ")}. Súbela en Fotografías → Documentos y elige su tipo
+                «… firmado»: el formato se marca solo.
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {ETAPAS_FLUJO.map((etapa) => (
@@ -149,6 +170,11 @@ export default function FlujoFormatos({
                         {formato.documento && estado !== "noAplica" && (
                           <button type="button" className={botonClase} onClick={() => abrirDocumento(formato.documento!)}>
                             Generar
+                          </button>
+                        )}
+                        {fila.firmable && estado !== "noAplica" && (
+                          <button type="button" className={botonClase} onClick={() => onIrAPestana("Fotografías")}>
+                            {fila.firmadoEl ? "Ver copia firmada" : "Subir copia firmada"}
                           </button>
                         )}
                         {puedeAbrir(fila) && estado !== "noAplica" && (

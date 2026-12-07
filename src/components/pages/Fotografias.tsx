@@ -430,7 +430,7 @@ const CONFIG_RADIOGRAFIAS: ConfigTarjetaConDetalles = {
 const CONFIG_DOCUMENTOS: ConfigTarjetaConDetalles = {
   titulo: "Documentos",
   ayuda:
-    "Toma una foto de un documento del paciente (estudios, recetas de otro médico, referencias, consentimientos firmados). Ponle su tipo y una nota; podrás compartirlo con un colega desde MO Conecta, en «Documentos del paciente».",
+    "Toma una foto de un documento del paciente (estudios, recetas de otro médico, referencias) o del papel firmado por el paciente: elige su tipo «… firmado» (consentimiento, aviso de privacidad, acuerdo…) y el Flujo de formatos lo marca como realizado. Ponle su tipo y una nota; podrás compartirlo con un colega desde MO Conecta, en «Documentos del paciente».",
   botonSubir: "Subir documento",
   vacio: "Aún no hay documentos cargados",
   errorSubida: "No se pudieron subir los documentos.",
