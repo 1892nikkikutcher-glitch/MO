@@ -27,7 +27,7 @@ const bloques: Bloque[] = [
       "Pagos, recibos y estados de cuenta por paciente, con control de gastos y reportes del consultorio.",
       "Formatos del expediente y documentos para imprimir, como consentimientos, hoja de indicaciones y hoja de alta.",
       "Inventario de materiales, bitácora de RPBI, mantenimiento de equipos y seguimiento de la regulación sanitaria.",
-      "Membresías y cashback para fidelizar a tus pacientes, y campañas de salud bucal.",
+      "Membresías y cashback para fidelizar a tus pacientes.",
       "MO Conecta: comparte un caso con un colega que tú elijas para pedir una opinión o hacer una interconsulta.",
     ],
   },
