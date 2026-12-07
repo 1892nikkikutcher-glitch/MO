@@ -13,6 +13,9 @@ const serifa = Cormorant_Garamond({
 
 export const metadata: Metadata = {
   title: "MO",
+  // Verificación de propiedad de Google AdSense. Solo identifica la cuenta: NO carga anuncios ni ningún script, así que
+  // dentro de la app (datos de pacientes) no aparece nada de publicidad.
+  other: { "google-adsense-account": "ca-pub-8931412003486254" },
 };
 
 // Sin esto, los navegadores móviles asumen un viewport de escritorio
