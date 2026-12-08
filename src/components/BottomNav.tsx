@@ -495,6 +495,10 @@ export default function BottomNav({
   // Espejo del offset para que la inercia (requestAnimationFrame) lea el valor
   // actual sin quedarse con uno viejo de otro render.
   const fanOffsetRef = useRef(0);
+  // Si la rueda va del lado izquierdo, todo el arco se refleja: el eje horizontal se invierte.
+  const signoLado = lado === "izquierda" ? -1 : 1;
+  const signoLadoRef = useRef(signoLado);
+  signoLadoRef.current = signoLado;
   const fanInerciaRef = useRef<number | null>(null);
   const itemsVisibles = navItems.filter((item) => moduloVisibleParaRol(rol, item.id));
   const fanTotal = itemsVisibles.length;
@@ -528,7 +532,7 @@ export default function BottomNav({
     if (!fanAbierto) return;
     detenerInercia(); // tocar la rueda mientras gira la frena
     const r = fanTrackRef.current?.getBoundingClientRect();
-    const anguloInicial = r ? (Math.atan2(-(clientY - r.top), clientX - r.left) * 180) / Math.PI : 0;
+    const anguloInicial = r ? (Math.atan2(-(clientY - r.top), (clientX - r.left) * signoLado) * 180) / Math.PI : 0;
     fanArrastreRef.current = {
       activo: true,
       anguloAnterior: anguloInicial,
@@ -564,7 +568,7 @@ export default function BottomNav({
     const visibilidad = Math.min(1, distanciaALaOrilla / FAN_DESVANECE);
     const angulo = FAN_ANGULO_INICIO + d * FAN_PASO;
     const rad = (angulo * Math.PI) / 180;
-    const dx = Math.cos(rad) * fanRadio;
+    const dx = Math.cos(rad) * fanRadio * signoLado;
     const dy = -Math.sin(rad) * fanRadio;
     return {
       transform: `translate(${dx}px, ${dy}px) scale(${0.5 + 0.5 * visibilidad})`,
@@ -612,7 +616,7 @@ export default function BottomNav({
       const el = fanTrackRef.current;
       if (!el) return 0;
       const r = el.getBoundingClientRect();
-      return (Math.atan2(-(clientY - r.top), clientX - r.left) * 180) / Math.PI;
+      return (Math.atan2(-(clientY - r.top), (clientX - r.left) * signoLadoRef.current) * 180) / Math.PI;
     }
     function mover(clientX: number, clientY: number) {
       const st = fanArrastreRef.current;
@@ -799,7 +803,7 @@ export default function BottomNav({
         title="Navegación"
         onClick={() => setFanAbierto(!fanAbierto)}
         style={{ touchAction: "manipulation" }}
-        className="fixed bottom-[62px] right-6 z-40 flex h-20 w-20 items-center justify-center rounded-full border border-ink/25 bg-modal-solid/70 text-accent shadow-[0_10px_26px_-8px_rgba(0,0,0,0.65)] backdrop-blur-xl transition-transform active:scale-95 print:hidden lg:hidden"
+        className={`fixed bottom-[62px] ${lado === "izquierda" ? "left-6" : "right-6"} z-40 flex h-20 w-20 items-center justify-center rounded-full border border-ink/25 bg-modal-solid/70 text-accent shadow-[0_10px_26px_-8px_rgba(0,0,0,0.65)] backdrop-blur-xl transition-transform active:scale-95 print:hidden lg:hidden`}
       >
         {fanAbierto ? (
           <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className="shrink-0">
@@ -826,7 +830,7 @@ export default function BottomNav({
           }
         }}
         style={{ touchAction: "none" }}
-        className="fixed bottom-[62px] right-6 z-40 h-px w-px cursor-grab active:cursor-grabbing lg:hidden"
+        className={`fixed bottom-[62px] ${lado === "izquierda" ? "left-6" : "right-6"} z-40 h-px w-px cursor-grab active:cursor-grabbing lg:hidden`}
       >
         {itemsVisibles.map((item, i) => {
           const hasChildren = "children" in item && !!item.children?.length;

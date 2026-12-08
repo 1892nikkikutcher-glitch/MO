@@ -782,7 +782,52 @@ function DashboardBody({
       else if (el.scrollLeft >= ancho * 2) el.scrollLeft -= ancho;
     }
     el.addEventListener("scroll", onScroll);
-    return () => el.removeEventListener("scroll", onScroll);
+
+    // Con mouse (computadora) el dedo no existe: la rueda del mouse mueve la barra de lado a lado
+    // y también se puede arrastrar con el botón presionado, igual que en el celular.
+    function onWheel(e: WheelEvent) {
+      if (!el) return;
+      // Un gesto horizontal (trackpad) ya lo mueve el navegador; solo traducimos la rueda vertical.
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    }
+    let arrastre: { x: number; scroll: number; movido: boolean } | null = null;
+    function onMouseDown(e: MouseEvent) {
+      if (e.button !== 0 || !el) return;
+      arrastre = { x: e.clientX, scroll: el.scrollLeft, movido: false };
+    }
+    function onMouseMove(e: MouseEvent) {
+      if (!arrastre || !el) return;
+      const dx = e.clientX - arrastre.x;
+      if (!arrastre.movido && Math.abs(dx) < 5) return;
+      arrastre.movido = true;
+      el.style.cursor = "grabbing";
+      el.scrollLeft = arrastre.scroll - dx;
+    }
+    function onMouseUp() {
+      if (!arrastre || !el) return;
+      const seMovio = arrastre.movido;
+      arrastre = null;
+      el.style.cursor = "";
+      // Si fue un arrastre, el clic que sigue al soltar no debe activar el botón que quedó debajo.
+      if (seMovio) {
+        const frenar = (ev: Event) => ev.stopPropagation();
+        el.addEventListener("click", frenar, { capture: true, once: true });
+        setTimeout(() => el.removeEventListener("click", frenar, { capture: true }), 0);
+      }
+    }
+    el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+    };
   }, [necesitaCarrusel]);
 
   const etiquetaDePagina = (id: string): string =>
@@ -909,9 +954,9 @@ function DashboardBody({
                 </button>
                 <button
                   onClick={() => setLadoNav(ladoOpuesto(ladoNav))}
-                  title={`Barra lateral a la ${ladoOpuesto(ladoNav)}`}
-                  aria-label={`Mover la barra lateral a la ${ladoOpuesto(ladoNav)}`}
-                  className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink/60 transition-colors hover:bg-surface hover:text-ink lg:flex"
+                  title={`Mover el menú de navegación a la ${ladoOpuesto(ladoNav)}`}
+                  aria-label={`Mover el menú de navegación a la ${ladoOpuesto(ladoNav)}`}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink/60 transition-colors hover:bg-surface hover:text-ink"
                 >
                   <BarraLateralIcon lado={ladoNav} />
                 </button>

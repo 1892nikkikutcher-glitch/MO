@@ -50,10 +50,11 @@ export default function AsistenteFlotante({
   const izquierda = lado === "izquierda";
   // En computadora la barra lateral ocupa una columna junto al borde; el botón se pone justo
   // debajo de ella (centrado en esa columna) para no tapar botones del contenido.
-  const posBoton = izquierda ? "lg:left-7 lg:right-auto" : "lg:right-7";
+  const posBoton = izquierda ? "left-6 right-auto lg:left-7" : "right-6 lg:right-7";
+  const posGlobo = izquierda ? "left-[4.5rem]" : "right-[4.5rem]";
   // El globo «¿Dudas?» solo va en celular/tableta: en computadora taparía el contenido junto a la barra, y ahí el
   // botón ya llama la atención solo (brillo, pulso y la marca roja «!»).
-  const posPanel = izquierda ? "lg:left-[6.5rem] lg:right-auto" : "lg:right-[6.5rem]";
+  const posPanel = izquierda ? "left-6 right-auto lg:left-[6.5rem]" : "right-6 lg:right-[6.5rem]";
   const { ayudaContexto, miUid } = usePatientData();
   const [abierto, setAbierto] = useState(false);
   const [llamando, setLlamando] = useState(false);
@@ -101,7 +102,7 @@ export default function AsistenteFlotante({
             dejarDeLlamar();
             setAbierto(true);
           }}
-          className={`fixed bottom-[154px] right-[4.5rem] z-40 max-w-[12rem] rounded-xl border border-accent/70 bg-modal-solid px-3 py-2 text-left text-xs font-semibold text-accent shadow-xl motion-safe:animate-bounce print:hidden lg:hidden`}
+          className={`fixed bottom-[154px] ${posGlobo} z-40 max-w-[12rem] rounded-xl border border-accent/70 bg-modal-solid px-3 py-2 text-left text-xs font-semibold text-accent shadow-xl motion-safe:animate-bounce print:hidden lg:hidden`}
         >
           ¿Dudas? Toca aquí y te ayudo
         </button>
@@ -117,7 +118,7 @@ export default function AsistenteFlotante({
             ? "0 0 26px 2px rgb(var(--accent-rgb) / 0.95)"
             : "0 0 18px -2px rgb(var(--accent-rgb) / 0.7)",
         }}
-        className={`fixed bottom-[150px] right-6 z-40 flex h-10 w-10 items-center justify-center rounded-full border text-accent backdrop-blur transition-transform hover:scale-105 print:hidden lg:bottom-4 lg:h-12 lg:w-12 ${posBoton} ${
+        className={`fixed bottom-[150px] z-40 flex h-10 w-10 items-center justify-center rounded-full border text-accent backdrop-blur transition-transform hover:scale-105 print:hidden lg:bottom-4 lg:h-12 lg:w-12 ${posBoton} ${
           llamando ? "border-accent bg-accent/45" : "border-accent/50 bg-accent/20"
         }`}
       >
@@ -147,7 +148,7 @@ export default function AsistenteFlotante({
             className="fixed inset-0 z-40 print:hidden"
             aria-hidden
           />
-          <div className={`fixed bottom-[200px] right-6 z-50 max-h-[70vh] w-[calc(100vw-3rem)] max-w-sm overflow-y-auto rounded-2xl border border-edge/10 bg-modal-solid p-5 shadow-2xl print:hidden lg:bottom-4 ${posPanel}`}>
+          <div className={`fixed bottom-[200px] z-50 max-h-[70vh] w-[calc(100vw-3rem)] max-w-sm overflow-y-auto rounded-2xl border border-edge/10 bg-modal-solid p-5 shadow-2xl print:hidden lg:bottom-4 ${posPanel}`}>
             <div className="mb-3 flex items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-accent">
