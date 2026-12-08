@@ -150,9 +150,87 @@ function RecursosVisiblesCell({
   );
 }
 
+/** Casos (pacientes) que puede ver un especialista externo. Quitar uno le corta el acceso a ese expediente al instante. */
+function CasosAsignadosCell({
+  pacientes,
+  asignados,
+  onGuardar,
+}: {
+  pacientes: { id: string; name: string }[];
+  asignados: string[] | undefined;
+  onGuardar: (ids: string[]) => void;
+}) {
+  const [busqueda, setBusqueda] = useState("");
+  const actuales = asignados ?? [];
+  const filtrados = pacientes
+    .filter((p) => p.name.toLowerCase().includes(busqueda.trim().toLowerCase()))
+    .slice(0, 60);
+
+  return (
+    <details className="relative">
+      <summary className="w-44 cursor-pointer list-none rounded-md border border-edge/10 bg-field px-2 py-1 text-xs text-ink outline-none hover:border-accent/40">
+        {actuales.length === 0 ? "Sin casos asignados" : `${actuales.length} ${actuales.length === 1 ? "caso" : "casos"}`}
+      </summary>
+      <div className="absolute z-10 mt-1 w-64 space-y-2 rounded-lg border border-edge/10 bg-modal p-3 shadow-lg">
+        <input
+          type="text"
+          value={busqueda}
+          onChange={(e) => setBusqueda(e.target.value)}
+          placeholder="Buscar paciente"
+          className="w-full rounded-md border border-edge/10 bg-field px-2 py-1 text-xs text-ink placeholder-ink/30 outline-none focus:border-accent/60"
+        />
+        <div className="max-h-48 space-y-1 overflow-y-auto">
+          {filtrados.length === 0 && <p className="text-xs text-ink/40">Sin resultados</p>}
+          {filtrados.map((p) => {
+            const marcado = actuales.includes(p.id);
+            return (
+              <label key={p.id} className="flex items-center gap-2 text-xs text-ink/80">
+                <input
+                  type="checkbox"
+                  checked={marcado}
+                  onChange={() => onGuardar(marcado ? actuales.filter((id) => id !== p.id) : [...actuales, p.id])}
+                />
+                {p.name}
+              </label>
+            );
+          })}
+        </div>
+        <p className="text-[11px] text-ink/40">Solo verá el expediente clínico y las fotografías de estos casos.</p>
+      </div>
+    </details>
+  );
+}
+
+/** Permisos extra de recepción, cirujano dentista o colaborador. El administrador siempre tiene todo. */
+function PermisosCell({
+  permisoCobros,
+  permisoClinico,
+  onCambiar,
+}: {
+  permisoCobros: boolean;
+  permisoClinico: boolean;
+  onCambiar: (cambios: { permisoCobros?: boolean; permisoClinico?: boolean }) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <label className="flex items-center gap-2 text-xs text-ink/80">
+        <input type="checkbox" checked={permisoCobros} onChange={(e) => onCambiar({ permisoCobros: e.target.checked })} />
+        Registra cobros
+      </label>
+      <label className="flex items-center gap-2 text-xs text-ink/80">
+        <input type="checkbox" checked={permisoClinico} onChange={(e) => onCambiar({ permisoClinico: e.target.checked })} />
+        Ve lo clínico
+      </label>
+    </div>
+  );
+}
+
 export default function Colaboradores() {
   const {
     miRol,
+    patients,
+    asignarCasosColaborador,
+    actualizarPermisosColaborador,
     clinicInfo,
     setClinicInfo,
     colaboradoresActivos,
@@ -365,6 +443,7 @@ export default function Colaboradores() {
           <select value={rol} onChange={(e) => setRol(e.target.value as RolClinica)} className={inputClass}>
             <option value="colaborador">{etiquetaRolClinica.colaborador}</option>
             <option value="odontologo">{etiquetaRolClinica.odontologo}</option>
+            <option value="especialista">{etiquetaRolClinica.especialista}</option>
             <option value="admin">{etiquetaRolClinica.admin}</option>
           </select>
         </div>
@@ -462,6 +541,7 @@ export default function Colaboradores() {
                   <th className="px-6 py-3 font-medium">WhatsApp</th>
                   <th className="px-6 py-3 font-medium">Rol</th>
                   <th className="px-6 py-3 font-medium">Calendarios que ve</th>
+                  <th className="px-6 py-3 font-medium">Permisos</th>
                   <th className="px-6 py-3 text-right font-medium">Acceso</th>
                 </tr>
               </thead>
@@ -498,17 +578,37 @@ export default function Colaboradores() {
                         >
                           <option value="colaborador">{etiquetaRolClinica.colaborador}</option>
                           <option value="odontologo">{etiquetaRolClinica.odontologo}</option>
+                          <option value="especialista">{etiquetaRolClinica.especialista}</option>
                           <option value="admin">{etiquetaRolClinica.admin}</option>
                         </select>
                       </td>
                       <td className="px-6 py-3">
                         {esUnoMismo ? (
                           <span className="text-xs text-ink/40">Todos (dueño de la clínica)</span>
+                        ) : c.role === "especialista" ? (
+                          <span className="text-xs text-ink/40">No usa la agenda</span>
                         ) : (
                           <RecursosVisiblesCell
                             recursos={recursos}
                             seleccionados={c.recursosVisibles}
                             onGuardar={(ids) => actualizarRecursosVisiblesColaborador(memberId, ids)}
+                          />
+                        )}
+                      </td>
+                      <td className="px-6 py-3">
+                        {c.role === "admin" ? (
+                          <span className="text-xs text-ink/40">Todo</span>
+                        ) : c.role === "especialista" ? (
+                          <CasosAsignadosCell
+                            pacientes={patients}
+                            asignados={c.casosAsignados}
+                            onGuardar={(ids) => asignarCasosColaborador(memberId, ids)}
+                          />
+                        ) : (
+                          <PermisosCell
+                            permisoCobros={c.permisoCobros === true}
+                            permisoClinico={c.permisoClinico !== false}
+                            onCambiar={(cambios) => actualizarPermisosColaborador(memberId, cambios)}
                           />
                         )}
                       </td>
@@ -609,6 +709,7 @@ export default function Colaboradores() {
                     >
                       <option value="colaborador">{etiquetaRolClinica.colaborador}</option>
                       <option value="odontologo">{etiquetaRolClinica.odontologo}</option>
+                      <option value="especialista">{etiquetaRolClinica.especialista}</option>
                       <option value="admin">{etiquetaRolClinica.admin}</option>
                     </select>
                     <button

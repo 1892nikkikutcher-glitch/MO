@@ -231,10 +231,14 @@ function syncFirestoreList<T extends { id: string }>(path: string, prev: T[], ne
 function useFirestoreList<T extends { id: string }>(
   clinicUid: string | null,
   name: string,
-  seed?: T[]
+  seed?: T[],
+  /** Solo para el especialista externo: no puede listar la colección (las reglas solo le abren los casos que se le
+   * asignaron), así que se suscribe a cada documento asignado por separado. `null` = la colección completa. */
+  soloIds?: string[] | null
 ) {
   const [items, setItemsState] = useState<T[]>([]);
   const seeded = useRef(false);
+  const clavesSoloIds = soloIds ? soloIds.join("|") : null;
 
   useEffect(() => {
     if (!clinicUid) {
@@ -242,6 +246,22 @@ function useFirestoreList<T extends { id: string }>(
       return;
     }
     const path = `users/${clinicUid}/${name}`;
+    if (soloIds) {
+      const porId = new Map<string, T>();
+      const desuscribir = soloIds.map((id) =>
+        onSnapshot(
+          doc(db, path, id),
+          (d) => {
+            if (d.exists()) porId.set(id, { ...(d.data() as T), id: d.id });
+            else porId.delete(id);
+            setItemsState([...porId.values()]);
+          },
+          (err) => console.error(`No se pudo leer ${path}/${id}`, err)
+        )
+      );
+      setItemsState([]);
+      return () => desuscribir.forEach((u) => u());
+    }
     seeded.current = false;
     const unsub = onSnapshot(collection(db, path), (snap) => {
       if (snap.empty && seed && seed.length > 0 && !seeded.current) {
@@ -258,11 +278,12 @@ function useFirestoreList<T extends { id: string }>(
     });
     return unsub;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clinicUid, name]);
+  }, [clinicUid, name, clavesSoloIds]);
 
   const setItems = (updater: Updater<T[]>) => {
     if (!clinicUid) return;
     const path = `users/${clinicUid}/${name}`;
+    if (soloIds) return; // el especialista no escribe la lista de pacientes: solo sus notas, que van por otra ruta
     setItemsState((prev) => {
       const next = resolveUpdater(updater, prev);
       syncFirestoreList(path, prev, next);
@@ -400,6 +421,24 @@ function camposDeMembresia(m: ClinicMember) {
     // arreglo (incluso vacío se trata como sin restricción) limita la
     // Agenda/citas a esos recursos únicamente.
     misRecursosVisibles: m.recursosVisibles && m.recursosVisibles.length > 0 ? m.recursosVisibles : null,
+    misPermisos: permisosDeMembresia(m),
+  };
+}
+
+/** Lo que el administrador le dio a esta persona además de su rol. Ausente = comportamiento de siempre: lo clínico
+ * se ve y los cobros no. Las reglas de Firestore y Storage aplican lo mismo (aquí solo se ajusta la pantalla). */
+export type MisPermisos = {
+  /** Casos (ids de paciente) que un especialista externo puede ver. `null` para el resto de los roles. */
+  casosAsignados: string[] | null;
+  permisoClinico: boolean;
+  permisoCobros: boolean;
+};
+const PERMISOS_POR_DEFECTO: MisPermisos = { casosAsignados: null, permisoClinico: true, permisoCobros: false };
+function permisosDeMembresia(m: Pick<ClinicMember, "role" | "casosAsignados" | "permisoClinico" | "permisoCobros">): MisPermisos {
+  return {
+    casosAsignados: m.role === "especialista" ? (m.casosAsignados ?? []) : null,
+    permisoClinico: m.permisoClinico !== false,
+    permisoCobros: m.permisoCobros === true,
   };
 }
 
@@ -479,6 +518,7 @@ function useClinicResolution(authUid: string, authEmail: string) {
   const [clinicUid, setClinicUid] = useState<string | null>(null);
   const [rol, setRol] = useState<RolClinica | null>(null);
   const [misRecursosVisibles, setMisRecursosVisibles] = useState<string[] | null>(null);
+  const [misPermisos, setMisPermisos] = useState<MisPermisos>(PERMISOS_POR_DEFECTO);
   const [pendingInvite, setPendingInvite] = useState<ClinicInvite | null>(null);
   const [resolved, setResolved] = useState(false);
   const [membresiasDisponibles, setMembresiasDisponibles] = useState<MembresiaConClinica[]>([]);
@@ -549,6 +589,7 @@ function useClinicResolution(authUid: string, authEmail: string) {
         setClinicUid(campos.clinicUid);
         setRol(campos.rol);
         setMisRecursosVisibles(campos.misRecursosVisibles);
+        setMisPermisos(campos.misPermisos);
         guardarClinicaRecordada(authUid, campos.clinicUid);
       } else if (membresiasConNombre.length > 1) {
         const recordada = leerClinicaRecordada(authUid);
@@ -558,6 +599,8 @@ function useClinicResolution(authUid: string, authEmail: string) {
           setClinicUid(campos.clinicUid);
           setRol(campos.rol);
           setMisRecursosVisibles(campos.misRecursosVisibles);
+          setMisPermisos(campos.misPermisos);
+        setMisPermisos(campos.misPermisos);
         }
         // Si no hay ninguna recordada válida, clinicUid se queda null —
         // necesitaSeleccion (derivado, abajo) muestra el picker.
@@ -585,6 +628,7 @@ function useClinicResolution(authUid: string, authEmail: string) {
     setClinicUid(campos.clinicUid);
     setRol(campos.rol);
     setMisRecursosVisibles(campos.misRecursosVisibles);
+    setMisPermisos(campos.misPermisos);
     guardarClinicaRecordada(authUid, clinicId);
   };
 
@@ -641,6 +685,7 @@ function useClinicResolution(authUid: string, authEmail: string) {
     setClinicUid(nuevaMembresia.clinicId);
     setRol(nuevaMembresia.role);
     setMisRecursosVisibles(null);
+    setMisPermisos(permisosDeMembresia(nuevaMembresia));
     guardarClinicaRecordada(authUid, nuevaMembresia.clinicId);
     setPendingInvite(null);
   };
@@ -668,6 +713,7 @@ function useClinicResolution(authUid: string, authEmail: string) {
         setClinicUid(propia.clinicId);
         setRol(propia.role);
         setMisRecursosVisibles(null);
+        setMisPermisos(PERMISOS_POR_DEFECTO);
         guardarClinicaRecordada(authUid, propia.clinicId);
       } catch (err) {
         console.error("No se pudo crear la clínica del usuario", err);
@@ -677,10 +723,28 @@ function useClinicResolution(authUid: string, authEmail: string) {
     }
   };
 
+  // Los permisos y los casos asignados se actualizan en vivo: si el administrador le asigna o le quita un caso (o un
+  // permiso) a esta persona, la pantalla se ajusta sin volver a iniciar sesión. Las reglas ya lo aplican en cada
+  // petición; esto solo evita que la pantalla se quede con lo anterior.
+  useEffect(() => {
+    if (!clinicUid || !authUid) return;
+    return onSnapshot(
+      doc(db, "clinicMembers", `${clinicUid}_${authUid}`),
+      (d) => {
+        if (!d.exists()) return;
+        const m = d.data() as ClinicMember;
+        if (m.status !== "active") return;
+        setMisPermisos(permisosDeMembresia(m));
+      },
+      () => {}
+    );
+  }, [clinicUid, authUid]);
+
   return {
     clinicUid,
     rol,
     misRecursosVisibles,
+    misPermisos,
     resolved,
     pendingInvite,
     aceptarInvite,
@@ -1096,6 +1160,17 @@ type PatientDataContextValue = {
   misRecursosVisibles: string[] | null;
   actualizarRecursosVisiblesColaborador: (memberId: string, recursoIds: string[] | null) => Promise<void>;
   puedeVerFinanzas: boolean;
+  /** Ver y registrar cobros: el administrador siempre; recepción u otro rol solo si el administrador le dio el permiso
+   * de cobros. Corregir o borrar un cobro sigue siendo del administrador. */
+  puedeCobrar: boolean;
+  /** `false` si el administrador le quitó lo clínico (historia, diagnóstico, plan, notas, recetas, fotos). */
+  permisoClinico: boolean;
+  /** Casos que puede ver un especialista externo; `null` para el resto de los roles. */
+  misCasosAsignados: string[] | null;
+  /** Solo un administrador. Reemplaza los casos asignados a un especialista externo (queda en la bitácora). */
+  asignarCasosColaborador: (memberId: string, casos: string[]) => Promise<void>;
+  /** Solo un administrador. Da o quita el permiso de cobros y/o de lo clínico a una persona del equipo. */
+  actualizarPermisosColaborador: (memberId: string, cambios: { permisoCobros?: boolean; permisoClinico?: boolean }) => Promise<void>;
   /** false para el Cirujano dentista: no elimina pacientes, citas, presupuestos, notas ni fotos. */
   puedeEliminar: boolean;
   clinicInfo: ClinicInfo | null;
@@ -1161,6 +1236,7 @@ export function PatientDataProvider({
     clinicUid,
     rol,
     misRecursosVisibles,
+    misPermisos,
     resolved,
     pendingInvite,
     aceptarInvite,
@@ -1176,7 +1252,7 @@ export function PatientDataProvider({
   }, [rol]);
   const [clinicInfo, setClinicInfo] = useClinicInfo(clinicUid);
 
-  const [patients, setPatients] = useFirestoreList<Patient>(clinicUid, "pacientes");
+  const [patients, setPatients] = useFirestoreList<Patient>(clinicUid, "pacientes", undefined, misPermisos.casosAsignados);
   const [recursos, setRecursos] = useFirestoreList<Recurso>(clinicUid, "recursos");
   const [citas, setCitas] = useFirestoreList<CitaAgenda>(clinicUid, "citas");
   const [gastos, setGastos] = useFirestoreList<Gasto>(clinicUid, "gastos");
@@ -3678,6 +3754,31 @@ export function PatientDataProvider({
     );
   };
 
+  /** Reemplaza los casos que puede ver un especialista externo. Se guarda junto con su registro en la bitácora. */
+  const asignarCasosColaborador = async (memberId: string, casos: string[]) => {
+    const miembro = miembroPorId(memberId);
+    if (!miembro || miembro.role !== "especialista") return;
+    const unicos = [...new Set(casos)];
+    const lote = writeBatch(db);
+    lote.set(doc(db, "clinicMembers", memberId), { ...miembro, casosAsignados: unicos }, { merge: true });
+    anotarAcceso(lote, { accion: "asigno_casos", objetivoUid: miembro.uid, objetivoNombre: miembro.nombre, objetivoCorreo: miembro.correo, detalle: `${unicos.length} ${unicos.length === 1 ? "caso" : "casos"}` });
+    await lote.commit();
+  };
+
+  const actualizarPermisosColaborador = async (memberId: string, cambios: { permisoCobros?: boolean; permisoClinico?: boolean }) => {
+    const miembro = miembroPorId(memberId);
+    if (!miembro) return;
+    const descripcion = [
+      cambios.permisoCobros !== undefined ? `cobros: ${cambios.permisoCobros ? "sí" : "no"}` : null,
+      cambios.permisoClinico !== undefined ? `lo clínico: ${cambios.permisoClinico ? "sí" : "no"}` : null,
+    ].filter(Boolean).join(", ");
+    if (!descripcion) return;
+    const lote = writeBatch(db);
+    lote.set(doc(db, "clinicMembers", memberId), { ...miembro, ...cambios }, { merge: true });
+    anotarAcceso(lote, { accion: "cambio_permisos", objetivoUid: miembro.uid, objetivoNombre: miembro.nombre, objetivoCorreo: miembro.correo, detalle: descripcion });
+    await lote.commit();
+  };
+
   if (!resolved) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-app text-ink/40">
@@ -3910,6 +4011,11 @@ export function PatientDataProvider({
         misRecursosVisibles,
         actualizarRecursosVisiblesColaborador,
         puedeVerFinanzas: rol === "admin",
+        puedeCobrar: rol === "admin" || misPermisos.permisoCobros,
+        permisoClinico: misPermisos.permisoClinico,
+        misCasosAsignados: misPermisos.casosAsignados,
+        asignarCasosColaborador,
+        actualizarPermisosColaborador,
         puedeEliminar: puedeEliminarConRol(rol),
         clinicInfo,
         setClinicInfo,

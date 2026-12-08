@@ -36,3 +36,22 @@ describe("moduloVisibleParaRol", () => {
     expect(moduloVisibleParaRol(null, "reportes")).toBe(true);
   });
 });
+
+describe("especialista externo", () => {
+  it("tiene nombre y descripción propios", () => {
+    expect(etiquetaRolClinica.especialista).toBe("Especialista externo");
+    expect(descripcionRolClinica.especialista).toMatch(/casos que le asignes/);
+  });
+
+  it("solo ve Inicio y Pacientes en el menú, nada de agenda, finanzas ni administración", () => {
+    expect(moduloVisibleParaRol("especialista", "inicio")).toBe(true);
+    expect(moduloVisibleParaRol("especialista", "pacientes")).toBe(true);
+    for (const id of ["agenda", "recetas", "reportes", "reportes-pagos", "administracion", "administracion-colaboradores", "cashback", "gastos", "mo-conecta"]) {
+      expect(moduloVisibleParaRol("especialista", id)).toBe(false);
+    }
+  });
+
+  it("no puede eliminar", () => {
+    expect(puedeEliminarConRol("especialista")).toBe(false);
+  });
+});

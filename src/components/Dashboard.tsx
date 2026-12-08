@@ -509,8 +509,8 @@ function QuickActionsBar({
   onOpenPago: () => void;
   onOpenNuevoPaciente: () => void;
 }) {
-  const { puedeVerFinanzas, abrirNuevaCitaDesdeInicio } = usePatientData();
-  const visibles = quickActions.filter((action) => action.key !== "gastos" || puedeVerFinanzas);
+  const { puedeCobrar, abrirNuevaCitaDesdeInicio } = usePatientData();
+  const visibles = quickActions.filter((action) => action.key !== "gastos" || puedeCobrar);
 
   const manejarClick = (key: (typeof quickActions)[number]["key"], pageId: string) => {
     if (key === "gastos") return onOpenPago();
