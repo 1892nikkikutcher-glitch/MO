@@ -414,6 +414,11 @@ const FAN_RADIO_MAX = 260;
 const FAN_ANGULO_INICIO = 100;
 const FAN_ANGULO_FIN = 190;
 const FAN_PASO = 32;
+// Cuántos módulos hacen falta para que la rueda dé la vuelta sin fin.
+const FAN_MIN_PARA_GIRAR = 5;
+// Cuántos "pasos" de ancho tiene la zona visible, y cuánto se desvanece en cada orilla.
+const FAN_VENTANA = (FAN_ANGULO_FIN - FAN_ANGULO_INICIO) / FAN_PASO;
+const FAN_DESVANECE = 0.5;
 const FAN_ANCHOR_INSET_PX = 24; // right-6
 const FAN_ANCHOR_BOTTOM_PX = 62; // bottom-[62px]
 const FAN_ITEM_RADIO_PX = 40; // la mitad de h-20/w-20 (80px)
@@ -484,9 +489,30 @@ export default function BottomNav({
     anguloAcumulado: 0,
     offsetInicio: 0,
     seMovio: false,
+    ultimoTiempo: 0,
+    velocidad: 0, // en módulos por milisegundo
   });
+  // Espejo del offset para que la inercia (requestAnimationFrame) lea el valor
+  // actual sin quedarse con uno viejo de otro render.
+  const fanOffsetRef = useRef(0);
+  const fanInerciaRef = useRef<number | null>(null);
   const itemsVisibles = navItems.filter((item) => moduloVisibleParaRol(rol, item.id));
-  const fanMaxOffset = itemsVisibles.length - 1;
+  const fanTotal = itemsVisibles.length;
+  // Con pocos módulos no hay para dar la vuelta completa sin repetir huecos:
+  // en ese caso se queda con tope en los extremos, como antes.
+  const fanCircular = fanTotal > FAN_MIN_PARA_GIRAR;
+
+  function fijarFanOffset(valor: number) {
+    fanOffsetRef.current = valor;
+    setFanOffset(valor);
+  }
+
+  function detenerInercia() {
+    if (fanInerciaRef.current !== null) {
+      cancelAnimationFrame(fanInerciaRef.current);
+      fanInerciaRef.current = null;
+    }
+  }
 
   function seleccionar(item: NavItem) {
     const hasChildren = "children" in item && !!item.children?.length;
@@ -500,35 +526,51 @@ export default function BottomNav({
 
   function iniciarArrastreFan(clientX: number, clientY: number) {
     if (!fanAbierto) return;
+    detenerInercia(); // tocar la rueda mientras gira la frena
     const r = fanTrackRef.current?.getBoundingClientRect();
     const anguloInicial = r ? (Math.atan2(-(clientY - r.top), clientX - r.left) * 180) / Math.PI : 0;
     fanArrastreRef.current = {
       activo: true,
       anguloAnterior: anguloInicial,
       anguloAcumulado: 0,
-      offsetInicio: fanOffset,
+      offsetInicio: fanOffsetRef.current,
       seMovio: false,
+      ultimoTiempo: performance.now(),
+      velocidad: 0,
     };
     setFanArrastrando(true);
-  }
-
-  function anguloFanDelItem(i: number) {
-    return FAN_ANGULO_INICIO + (i - fanOffset) * FAN_PASO;
   }
 
   // Posición de cada módulo del abanico: colapsado (o fuera del arco
   // visible) se queda encima del ícono, invisible, listo para "brotar" de
   // ahí — igual que un stack de macOS.
+  //
+  // La rueda es circular: la distancia `d` de cada módulo a la primera
+  // posición se "envuelve" dentro de una vuelta completa centrada en la zona
+  // visible, así el último módulo vuelve a aparecer después del primero (y
+  // viceversa) sin saltos — el cambio de lado ocurre lejos, donde ya está
+  // invisible. En las orillas del arco se desvanece poco a poco en vez de
+  // cortarse de golpe.
   function estiloFanItem(i: number): React.CSSProperties {
-    const angulo = anguloFanDelItem(i);
-    const enRango = angulo >= FAN_ANGULO_INICIO - FAN_PASO * 0.5 && angulo <= FAN_ANGULO_FIN + FAN_PASO * 0.5;
-    if (!fanAbierto || !enRango) {
+    let d = i - fanOffset;
+    if (fanCircular) {
+      const inicioVuelta = FAN_VENTANA / 2 - fanTotal / 2;
+      d = ((((d - inicioVuelta) % fanTotal) + fanTotal) % fanTotal) + inicioVuelta;
+    }
+    const distanciaALaOrilla = Math.min(d + FAN_DESVANECE, FAN_VENTANA + FAN_DESVANECE - d);
+    if (!fanAbierto || distanciaALaOrilla <= 0) {
       return { transform: "translate(0px, 0px) scale(0.5)", opacity: 0, pointerEvents: "none" };
     }
+    const visibilidad = Math.min(1, distanciaALaOrilla / FAN_DESVANECE);
+    const angulo = FAN_ANGULO_INICIO + d * FAN_PASO;
     const rad = (angulo * Math.PI) / 180;
     const dx = Math.cos(rad) * fanRadio;
     const dy = -Math.sin(rad) * fanRadio;
-    return { transform: `translate(${dx}px, ${dy}px) scale(1)`, opacity: 1 };
+    return {
+      transform: `translate(${dx}px, ${dy}px) scale(${0.5 + 0.5 * visibilidad})`,
+      opacity: visibilidad,
+      pointerEvents: visibilidad < 0.6 ? "none" : undefined,
+    };
   }
 
   // Arrastrar VERTICAL con mouse para desplazar la cápsula — el dedo ya lo
@@ -582,12 +624,61 @@ export default function BottomNav({
       st.anguloAcumulado += delta;
       st.anguloAnterior = anguloActual;
       if (Math.abs(st.anguloAcumulado) > 3) st.seMovio = true;
-      const next = Math.max(0, Math.min(fanMaxOffset, st.offsetInicio - st.anguloAcumulado / FAN_PASO));
-      setFanOffset(next);
+      const bruto = st.offsetInicio - st.anguloAcumulado / FAN_PASO;
+      // Circular: sin tope, da vueltas sin fin. Con pocos módulos conserva los topes.
+      const next = fanCircular ? bruto : Math.max(0, Math.min(fanTotal - 1, bruto));
+      // Velocidad suavizada (módulos por ms) para continuar el giro al soltar.
+      const ahora = performance.now();
+      const dt = ahora - st.ultimoTiempo;
+      if (dt > 0) {
+        const instantanea = (next - fanOffsetRef.current) / dt;
+        st.velocidad = st.velocidad * 0.6 + instantanea * 0.4;
+      }
+      st.ultimoTiempo = ahora;
+      fijarFanOffset(next);
     }
     function terminar() {
-      fanArrastreRef.current.activo = false;
+      const st = fanArrastreRef.current;
+      if (!st.activo) return;
+      st.activo = false;
+      // Si se quedó quieto antes de soltar, no hay inercia.
+      const quieto = performance.now() - st.ultimoTiempo > 90;
+      let velocidad = quieto || !st.seMovio ? 0 : st.velocidad;
+      const MAX_VELOCIDAD = 0.012; // ~12 módulos por segundo
+      velocidad = Math.max(-MAX_VELOCIDAD, Math.min(MAX_VELOCIDAD, velocidad));
+      const UMBRAL_DETENER = 0.0004;
+      if (Math.abs(velocidad) < UMBRAL_DETENER) {
+        acomodarEnPosicion();
+        return;
+      }
+      // Inercia: sigue girando y va frenando solo, como al hacer scroll en
+      // el celular; al casi detenerse, encaja en el módulo más cercano.
+      let anterior = performance.now();
+      const paso = (ahora: number) => {
+        const dt = Math.min(48, ahora - anterior);
+        anterior = ahora;
+        const siguiente = fanOffsetRef.current + velocidad * dt;
+        velocidad *= Math.exp(-dt / 325);
+        if (!fanCircular && (siguiente < 0 || siguiente > fanTotal - 1)) {
+          fijarFanOffset(Math.max(0, Math.min(fanTotal - 1, siguiente)));
+          velocidad = 0;
+        } else {
+          fijarFanOffset(siguiente);
+        }
+        if (Math.abs(velocidad) < UMBRAL_DETENER) {
+          fanInerciaRef.current = null;
+          acomodarEnPosicion();
+          return;
+        }
+        fanInerciaRef.current = requestAnimationFrame(paso);
+      };
+      fanInerciaRef.current = requestAnimationFrame(paso);
+    }
+    function acomodarEnPosicion() {
       setFanArrastrando(false);
+      const actual = fanOffsetRef.current;
+      const destino = Math.round(actual);
+      if (destino !== actual) fijarFanOffset(destino);
     }
     function onMouseMove(e: MouseEvent) {
       mover(e.clientX, e.clientY);
@@ -614,8 +705,10 @@ export default function BottomNav({
       window.removeEventListener("touchmove", onTouchMove);
       window.removeEventListener("touchend", terminar);
       window.removeEventListener("touchcancel", terminar);
+      detenerInercia();
     };
-  }, [fanMaxOffset]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fanTotal, fanCircular]);
 
   useEffect(() => {
     if (!abierto && !fanAbierto) return;
