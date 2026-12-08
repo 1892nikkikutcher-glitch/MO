@@ -338,10 +338,24 @@ service cloud.firestore {
       // La propia persona solo puede cambiar sus datos de contacto (nombre, WhatsApp, correo): nunca su rol,
       // su estado ni el límite de calendarios (`recursosVisibles`) — antes un colaborador limitado podía
       // quitarse la restricción editando su propio documento.
-      allow update: if isClinicAdmin(memberId.split('_')[0])
+      //
+      // La clínica SIEMPRE conserva un administrador activo: el dueño registrado (`clinics/{id}.ownerId`) es siempre
+      // administrador activo, así que su membresía no se puede quitar, desactivar ni bajar de rol (solo se editan sus
+      // datos de contacto). Para relevarlo hay que transferir antes la administración, como una operación aparte:
+      // después el dueño anterior ya es un administrador más y se puede cambiar o dar de baja.
+      function esDuenoRegistradoDe(clinicId, uid) {
+        return exists(/databases/$(database)/documents/clinics/$(clinicId))
+          && get(/databases/$(database)/documents/clinics/$(clinicId)).data.ownerId == uid;
+      }
+      function sigueComoAdministradorActivo() {
+        return request.resource.data.role == 'admin' && request.resource.data.status == 'active';
+      }
+      allow update: if (isClinicAdmin(memberId.split('_')[0])
+            && (!esDuenoRegistradoDe(memberId.split('_')[0], memberId.split('_')[1]) || sigueComoAdministradorActivo()))
         || (memberId.split('_')[1] == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'whatsapp', 'correo']));
-      allow delete: if isClinicAdmin(memberId.split('_')[0]);
+      allow delete: if isClinicAdmin(memberId.split('_')[0])
+        && !esDuenoRegistradoDe(memberId.split('_')[0], memberId.split('_')[1]);
     }
 
     match /patientClinicLinks/{linkId} {

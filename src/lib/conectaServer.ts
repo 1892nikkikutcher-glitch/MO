@@ -23,6 +23,18 @@ export async function esAdminDeClinica(uid: string, clinicaId: string): Promise<
   return data.status === "active" && data.role === "admin";
 }
 
+/** Misma política que las reglas de Firestore (`puedeCobrar`): el administrador activo, o un integrante activo del
+ * equipo (nunca un especialista externo) al que el administrador le dio `permisoCobros`. Una baja o una membresía de
+ * otra clínica no cuentan. */
+export async function puedeCobrarEnClinica(uid: string, clinicaId: string): Promise<boolean> {
+  const snap = await dbAdmin.collection("clinicMembers").doc(`${clinicaId}_${uid}`).get();
+  if (!snap.exists) return false;
+  const data = snap.data() as { status?: string; role?: string; permisoCobros?: boolean };
+  if (data.status !== "active") return false;
+  if (data.role === "admin") return true;
+  return data.role !== "especialista" && data.permisoCobros === true;
+}
+
 /** Límite de tasa best-effort respaldado en Firestore (ver rateLimitConecta.ts
  * — no sustituye rate limiting real de borde/red). `clave` debe incluir el
  * nombre de la acción para no compartir ventana entre acciones distintas. */
