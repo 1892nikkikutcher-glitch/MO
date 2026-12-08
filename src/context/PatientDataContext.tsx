@@ -676,7 +676,7 @@ function useClinicResolution(authUid: string, authEmail: string) {
 
 export type NavegacionExpediente = { patientId: string; tab?: string; citaId?: string } | null;
 
-export type NavegacionNuevaCita = { patientId: string; tratamiento: string; fecha?: string; horaInicio?: string } | null;
+export type NavegacionNuevaCita = { patientId: string; tratamiento: string; fecha?: string; horaInicio?: string; recursoId?: string } | null;
 
 type PatientDataContextValue = {
   clinicUid: string | null;
@@ -1045,7 +1045,7 @@ type PatientDataContextValue = {
   navegacionNuevaCita: NavegacionNuevaCita;
   /** Abre la Agenda con una cita nueva ya llenada; `fecha` ("YYYY-MM-DD") y `horaInicio` ("HH:MM") son opcionales
    * (sin ellas se usa el momento actual). */
-  sugerirNuevaCita: (patientId: string, tratamiento: string, cuando?: { fecha: string; horaInicio: string }) => void;
+  sugerirNuevaCita: (patientId: string, tratamiento: string, cuando?: { fecha: string; horaInicio: string }, recursoId?: string) => void;
   consumirNavegacionNuevaCita: () => void;
   solicitudNuevaCitaBlanco: boolean;
   abrirNuevaCitaDesdeInicio: () => void;
@@ -1808,10 +1808,10 @@ export function PatientDataProvider({
 
   const consumirNavegacionExpediente = () => setNavegacionExpediente(null);
 
-  const sugerirNuevaCita = (patientId: string, tratamiento: string, cuando?: { fecha: string; horaInicio: string }) => {
+  const sugerirNuevaCita = (patientId: string, tratamiento: string, cuando?: { fecha: string; horaInicio: string }, recursoId?: string) => {
     confirmarSalirSinGuardar(() => {
       setCambiosSinGuardar(null);
-      setNavegacionNuevaCita({ patientId, tratamiento, ...(cuando ?? {}) });
+      setNavegacionNuevaCita({ patientId, tratamiento, ...(cuando ?? {}), ...(recursoId ? { recursoId } : {}) });
       onIrAPagina?.("agenda");
     });
   };

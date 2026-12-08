@@ -11,9 +11,15 @@ const inputClass =
 export default function GlobalNuevoPaciente({
   onClose,
   alGuardar,
+  descripcion,
+  etiquetaGuardar,
 }: {
   onClose: () => void;
   alGuardar?: (patientId: string) => void;
+  /** Texto bajo el título; por omisión depende de si hay `alGuardar`. */
+  descripcion?: string;
+  /** Texto del botón de guardar; por omisión «Guardar y agendar». */
+  etiquetaGuardar?: string;
 }) {
   const { addPatient, sugerirNuevaCita } = usePatientData();
   const [nombre, setNombre] = useState("");
@@ -47,9 +53,10 @@ export default function GlobalNuevoPaciente({
           </button>
         </div>
         <p className="mb-4 text-xs text-ink/40">
-          {alGuardar
-            ? "Con su nombre y celular basta por ahora: al guardar te llevo a su expediente para completar el resto."
-            : "Al guardar se abrirá la Agenda para agendar su primera cita — una consulta de valoración."}
+          {descripcion ??
+            (alGuardar
+              ? "Con su nombre y celular basta por ahora: al guardar te llevo a su expediente para completar el resto."
+              : "Al guardar se abrirá la Agenda para agendar su primera cita — una consulta de valoración.")}
         </p>
 
         <div className="space-y-3">
@@ -99,7 +106,7 @@ export default function GlobalNuevoPaciente({
             disabled={!puedeGuardar}
             className="flex-1 rounded-lg border border-accent/60 bg-accent/15 py-2.5 text-sm font-semibold text-accent transition-opacity hover:bg-accent/25 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            Guardar y agendar
+            {etiquetaGuardar ?? "Guardar y agendar"}
           </button>
         </div>
       </div>

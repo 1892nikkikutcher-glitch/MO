@@ -1239,7 +1239,6 @@ export default function Dashboard({
 
   function irDesdeTutorial(destino: DestinoTutorial) {
     if (destino.tipo === "pagina") setActivePage(destino.pagina);
-    else if (destino.tipo === "nuevo-paciente") setShowNuevoPaciente(true);
     else if (destino.tipo === "guia-primer-paciente") window.dispatchEvent(new Event(EVENTO_INICIAR_GUIA));
     else setShowRegistrarPago(true);
   }

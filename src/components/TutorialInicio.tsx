@@ -1,33 +1,32 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
+import ConsultorioGuia from "@/components/ConsultorioGuia";
+import GlobalNuevoPaciente from "@/components/GlobalNuevoPaciente";
 import {
-  avanceTutorial,
+  accionesOpcionalesParaRol,
   claveTutorial,
   leerEstadoTutorial,
-  pasoEstaHecho,
-  pasosParaRol,
+  proximaTarea,
+  seleccionParaCita,
+  tareasCompletadas,
+  tareasParaRol,
+  textoContador,
   type DatosTutorial,
   type DestinoTutorial,
+  type EstadoTutorial,
+  type IdTarea,
 } from "@/lib/tutorialInicio";
 
-/** Evento para volver a abrir el tutorial desde cualquier parte (ej. el botón del asistente). */
+/** Evento para volver a abrir la guía desde cualquier parte (ej. el botón de Ayuda). */
 export const EVENTO_ABRIR_TUTORIAL = "mo:abrir-tutorial";
 
-/** Cuánto se espera a que lleguen los datos de la clínica antes de decidir si el tutorial sale solo:
+/** Cuánto se espera a que lleguen los datos de la clínica antes de decidir si la guía sale sola:
  * quien ya tiene pacientes o citas no es nuevo y no necesita que se le enseñe lo básico. */
 const ESPERA_DATOS_MS = 2500;
 
-function guardar(uid: string, estado: { visto: boolean; paso: number }) {
-  try {
-    localStorage.setItem(claveTutorial(uid), JSON.stringify(estado));
-  } catch {
-    // Sin almacenamiento: el tutorial funciona igual, solo no recuerda el avance.
-  }
-}
-
-function leer(uid: string) {
+function leer(uid: string): EstadoTutorial {
   try {
     return leerEstadoTutorial(localStorage.getItem(claveTutorial(uid)));
   } catch {
@@ -35,9 +34,20 @@ function leer(uid: string) {
   }
 }
 
-/** Guía de "primeros pasos": una ventana con los pasos principales de la plataforma en el orden en que conviene
- * hacerlos. Sale sola una vez, justo después del aviso de confidencialidad, a quien entra por primera vez; después se
- * abre desde el botón de ayuda. Marca como hechos los pasos que los datos de la clínica ya cubren. */
+function guardar(uid: string, cambios: Partial<EstadoTutorial>) {
+  try {
+    localStorage.setItem(claveTutorial(uid), JSON.stringify({ ...leer(uid), ...cambios }));
+  } catch {
+    // Sin almacenamiento: la guía funciona igual, solo no recuerda el avance.
+  }
+}
+
+type Vista = "lista" | "consultorio" | "paciente";
+
+/** «Primeros pasos en MO»: tres tareas que llevan hasta la primera cita (consultorio, primer paciente, primera cita) y,
+ * después, acciones opcionales. El progreso sale de los datos guardados de la clínica activa, no de haber pasado una
+ * pantalla. Sale sola una vez, después del aviso de confidencialidad, a quien entra por primera vez; después se abre
+ * desde Ayuda y se puede cerrar y retomar. */
 export default function TutorialInicio({
   uid,
   avisoListo,
@@ -47,12 +57,25 @@ export default function TutorialInicio({
   avisoListo: boolean;
   onIr: (destino: DestinoTutorial) => void;
 }) {
-  const { clinicInfo, patients, citas, presupuestosPorPaciente, pagosPorPaciente, miRol, pendingInvite } =
-    usePatientData();
+  const {
+    clinicInfo,
+    recursos,
+    patients,
+    citas,
+    presupuestosPorPaciente,
+    pagosPorPaciente,
+    miRol,
+    pendingInvite,
+    sugerirNuevaCita,
+    abrirNuevaCitaDesdeInicio,
+  } = usePatientData();
   const [abierto, setAbierto] = useState(false);
-  const [paso, setPaso] = useState(0);
+  const [vista, setVista] = useState<Vista>("lista");
+  // La guía se oculta mientras se agenda la cita en la Agenda; al guardarla vuelve a mostrarse con las tres tareas listas.
+  const esperandoCita = useRef(false);
 
-  const pasos = useMemo(() => pasosParaRol(miRol), [miRol]);
+  const tareas = useMemo(() => tareasParaRol(miRol), [miRol]);
+  const opcionales = useMemo(() => accionesOpcionalesParaRol(miRol), [miRol]);
 
   const datos: DatosTutorial = useMemo(
     () => ({
@@ -67,9 +90,9 @@ export default function TutorialInicio({
   const yaTieneActividad = datos.hayPacientes || datos.hayCitas;
 
   const abrir = useCallback(() => {
-    setPaso(Math.min(leer(uid).paso, Math.max(pasos.length - 1, 0)));
+    setVista("lista");
     setAbierto(true);
-  }, [uid, pasos.length]);
+  }, []);
 
   // Sale solo, una vez: después del aviso, sin invitación pendiente y solo si la clínica todavía está vacía.
   useEffect(() => {
@@ -77,7 +100,7 @@ export default function TutorialInicio({
     if (leer(uid).visto) return;
     const t = setTimeout(() => {
       if (yaTieneActividad) {
-        guardar(uid, { visto: true, paso: 0 });
+        guardar(uid, { visto: true });
         return;
       }
       abrir();
@@ -90,32 +113,65 @@ export default function TutorialInicio({
     return () => window.removeEventListener(EVENTO_ABRIR_TUTORIAL, abrir);
   }, [abrir]);
 
+  // La cita se guardó: la guía vuelve con las tres tareas hechas.
   useEffect(() => {
-    if (!abierto) return;
+    if (esperandoCita.current && datos.hayCitas) {
+      esperandoCita.current = false;
+      abrir();
+    }
+  }, [datos.hayCitas, abrir]);
+
+  const cerrar = useCallback(() => {
+    guardar(uid, { visto: true });
+    setAbierto(false);
+    setVista("lista");
+  }, [uid]);
+
+  useEffect(() => {
+    if (!abierto || vista !== "lista") return;
     function alTeclear(e: KeyboardEvent) {
-      if (e.key === "Escape") cerrar(false);
+      if (e.key === "Escape") cerrar();
     }
     window.addEventListener("keydown", alTeclear);
     return () => window.removeEventListener("keydown", alTeclear);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [abierto, paso]);
+  }, [abierto, vista, cerrar]);
 
-  function cerrar(terminado: boolean) {
-    guardar(uid, { visto: true, paso: terminado ? 0 : paso });
+  if (!abierto || tareas.length === 0) return null;
+
+  // ---- Formularios de las tareas (cada uno reutiliza el alta o la pantalla que ya existe) ----
+
+  if (vista === "paciente") {
+    return (
+      <GlobalNuevoPaciente
+        onClose={() => setVista("lista")}
+        descripcion="Con su nombre y celular basta por ahora: el expediente completo lo llenas después. Al guardar sigues con su primera cita."
+        etiquetaGuardar="Guardar paciente"
+        alGuardar={(patientId) => {
+          guardar(uid, { pacienteId: patientId });
+          setVista("lista");
+        }}
+      />
+    );
+  }
+
+  const hechas = tareasCompletadas(datos, tareas);
+  const siguiente = proximaTarea(datos, tareas);
+  const completa = siguiente === null;
+
+  const iniciarCita = () => {
+    const medicos = recursos.filter((r) => r.tipo === "medico");
+    const { pacienteId, recursoId } = seleccionParaCita(leer(uid), patients, medicos);
+    esperandoCita.current = true;
     setAbierto(false);
-  }
+    if (pacienteId) sugerirNuevaCita(pacienteId, "Consulta de valoración", undefined, recursoId ?? undefined);
+    else abrirNuevaCitaDesdeInicio();
+  };
 
-  function irA(nuevo: number) {
-    setPaso(nuevo);
-    guardar(uid, { visto: false, paso: nuevo });
-  }
-
-  if (!abierto || pasos.length === 0) return null;
-
-  const actual = pasos[Math.min(paso, pasos.length - 1)];
-  const esUltimo = paso >= pasos.length - 1;
-  const hecho = pasoEstaHecho(actual, datos);
-  const { hechos, total } = avanceTutorial(pasos, datos);
+  const accionDe = (id: IdTarea) => () => {
+    if (id === "consultorio") setVista("consultorio");
+    else if (id === "paciente") setVista("paciente");
+    else iniciarCita();
+  };
 
   return (
     <div
@@ -128,104 +184,144 @@ export default function TutorialInicio({
         <div className="flex items-start justify-between gap-3 px-5 pt-5">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wide text-accent">Primeros pasos en MO</p>
-            <p className="mt-0.5 text-xs text-ink/50">
-              Paso {paso + 1} de {pasos.length}
-              {total > 0 && ` · ${hechos} de ${total} listos`}
+            <p className="mt-0.5 text-xs text-ink/50" aria-live="polite">
+              {vista === "consultorio" ? "Configura tu consultorio" : textoContador(hechas, tareas.length)}
             </p>
           </div>
           <button
-            onClick={() => cerrar(false)}
-            aria-label="Cerrar tutorial"
+            onClick={vista === "consultorio" ? () => setVista("lista") : cerrar}
+            aria-label={vista === "consultorio" ? "Volver a las tareas" : "Cerrar primeros pasos"}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink/50 hover:bg-surface hover:text-ink"
           >
             ✕
           </button>
         </div>
 
-        <div className="mt-3 flex gap-1 px-5" aria-hidden>
-          {pasos.map((p, i) => (
-            <span
-              key={p.id}
-              className={`h-1 flex-1 rounded-full ${
-                i === paso ? "bg-accent" : pasoEstaHecho(p, datos) ? "bg-success/70" : "bg-ink/15"
-              }`}
-            />
-          ))}
-        </div>
-
-        <div className="overflow-y-auto px-5 py-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-base font-semibold text-ink">{actual.titulo}</h3>
-            {hecho && (
-              <span className="rounded-full bg-success/15 px-2 py-0.5 text-[11px] font-semibold text-success">
-                Ya lo hiciste
-              </span>
-            )}
-          </div>
-          <p className="mt-2 text-sm text-ink/70">{actual.que}</p>
-
-          <ol className="mt-4 space-y-2">
-            {actual.como.map((linea, i) => (
-              <li key={i} className="flex gap-3 text-sm text-ink/80">
-                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent/15 text-[11px] font-semibold text-accent">
-                  {i + 1}
-                </span>
-                <span>{linea}</span>
-              </li>
-            ))}
-          </ol>
-
-          {actual.accion && (
-            <button
-              onClick={() => {
-                guardar(uid, { visto: false, paso });
-                setAbierto(false);
-                onIr(actual.accion!.destino);
+        {vista === "consultorio" ? (
+          <div className="overflow-y-auto">
+            <ConsultorioGuia
+              onGuardado={(medicoId) => {
+                guardar(uid, { medicoId });
+                setVista("lista");
               }}
-              className="mt-5 w-full rounded-lg border border-accent/60 bg-accent/15 py-2.5 text-sm font-semibold text-accent transition-opacity hover:bg-accent/25"
-            >
-              {actual.accion.etiqueta} →
-            </button>
-          )}
-          {actual.accion && (
-            <p className="mt-2 text-center text-[11px] text-ink/40">
-              Para volver a esta guía usa el botón de ayuda (?) y elige «Primeros pasos».
-            </p>
-          )}
-        </div>
-
-        <div className="flex items-center justify-between gap-2 border-t border-edge/10 px-5 py-3">
-          <button
-            onClick={() => cerrar(false)}
-            className="text-xs text-ink/50 underline-offset-2 hover:text-ink hover:underline"
-          >
-            Ahora no
-          </button>
-          <div className="flex gap-2">
-            <button
-              onClick={() => irA(paso - 1)}
-              disabled={paso === 0}
-              className="rounded-lg border border-edge/10 px-3 py-2 text-sm text-ink/70 hover:bg-surface disabled:opacity-30"
-            >
-              Anterior
-            </button>
-            {esUltimo ? (
-              <button
-                onClick={() => cerrar(true)}
-                className="rounded-lg border border-accent/60 bg-accent/15 px-4 py-2 text-sm font-semibold text-accent hover:bg-accent/25"
-              >
-                Terminar
-              </button>
-            ) : (
-              <button
-                onClick={() => irA(paso + 1)}
-                className="rounded-lg border border-accent/60 bg-accent/15 px-4 py-2 text-sm font-semibold text-accent hover:bg-accent/25"
-              >
-                Siguiente
-              </button>
-            )}
+              onCancelar={() => setVista("lista")}
+              onVerTodo={() => {
+                setAbierto(false);
+                setVista("lista");
+                onIr({ tipo: "pagina", pagina: "administracion-consultorio" });
+              }}
+            />
           </div>
-        </div>
+        ) : (
+          <>
+            <div className="mt-3 flex gap-1 px-5" aria-hidden>
+              {tareas.map((t) => (
+                <span key={t.id} className={`h-1 flex-1 rounded-full ${t.hecha(datos) ? "bg-success/70" : "bg-ink/15"}`} />
+              ))}
+            </div>
+
+            <div className="overflow-y-auto px-5 py-4">
+              {completa && (
+                <p className="mb-3 rounded-lg bg-success/10 px-3 py-2 text-sm font-medium text-success">
+                  ¡Listo! Ya tienes tu primera cita. Lo siguiente es opcional.
+                </p>
+              )}
+
+              <ol className="space-y-2">
+                {tareas.map((t, i) => {
+                  const hecha = t.hecha(datos);
+                  const esSiguiente = siguiente?.id === t.id;
+                  const bloqueada = t.id === "cita" && !hecha && !datos.hayPacientes;
+                  return (
+                    <li
+                      key={t.id}
+                      className={`rounded-xl border p-3 ${esSiguiente ? "border-accent/50 bg-accent/5" : "border-edge/10"}`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <span
+                          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                            hecha ? "bg-success/20 text-success" : "bg-accent/15 text-accent"
+                          }`}
+                          aria-label={hecha ? "Hecha" : `Pendiente, tarea ${i + 1}`}
+                        >
+                          {hecha ? "✓" : i + 1}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <h3 className="text-sm font-semibold text-ink">{t.titulo}</h3>
+                          {!hecha && <p className="mt-0.5 text-xs text-ink/60">{t.descripcion}</p>}
+                          {hecha && <p className="mt-0.5 text-xs text-success">Listo</p>}
+                          {!hecha && (
+                            <button
+                              onClick={accionDe(t.id)}
+                              disabled={bloqueada}
+                              className={`mt-2 w-full rounded-lg border py-2 text-sm font-semibold transition-opacity disabled:cursor-not-allowed disabled:opacity-40 ${
+                                esSiguiente
+                                  ? "border-accent/60 bg-accent/15 text-accent hover:bg-accent/25"
+                                  : "border-edge/15 text-ink/70 hover:bg-surface"
+                              }`}
+                            >
+                              {t.etiqueta} →
+                            </button>
+                          )}
+                          {bloqueada && <p className="mt-1 text-[11px] text-ink/40">Primero registra a tu paciente.</p>}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+
+              {completa && opcionales.length > 0 && (
+                <div className="mt-5">
+                  <h4 className="text-xs font-semibold uppercase tracking-wide text-ink/40">Para seguir, cuando quieras</h4>
+                  <ul className="mt-2 space-y-2">
+                    {opcionales.map((a) => {
+                      const hecha = a.hecha?.(datos) ?? false;
+                      return (
+                        <li key={a.id} className="flex items-center justify-between gap-3 rounded-lg border border-edge/10 px-3 py-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-ink">
+                              {hecha && <span className="mr-1 text-success">✓</span>}
+                              {a.titulo}
+                            </p>
+                            <p className="text-[11px] text-ink/50">{a.descripcion}</p>
+                          </div>
+                          <button
+                            onClick={() => {
+                              cerrar();
+                              onIr(a.destino);
+                            }}
+                            className="shrink-0 rounded-md border border-edge/15 px-2.5 py-1.5 text-xs font-semibold text-ink/70 hover:bg-surface"
+                          >
+                            {a.etiqueta}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+
+              <p className="mt-4 text-center text-[11px] text-ink/40">
+                Para volver a esta guía usa el botón de ayuda (?) y elige «Primeros pasos».
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 border-t border-edge/10 px-5 py-3">
+              <button onClick={cerrar} className="text-xs text-ink/50 underline-offset-2 hover:text-ink hover:underline">
+                {completa ? "Cerrar" : "Ahora no"}
+              </button>
+              {completa && (
+                <button
+                  onClick={cerrar}
+                  className="rounded-lg border border-accent/60 bg-accent/15 px-4 py-2 text-sm font-semibold text-accent hover:bg-accent/25"
+                >
+                  Terminar
+                </button>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

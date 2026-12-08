@@ -385,7 +385,11 @@ export default function Agenda() {
         fecha: navegacionNuevaCita.fecha ?? toISODate(ahora),
         horaInicio: minutesToTime(inicio),
         horaFin: minutesToTime(inicio + 30),
-        recursoId: recursos.find((r) => !recursosOcultos.has(r.id))?.id ?? recursos[0]?.id,
+        // Un médico ya elegido (por ejemplo en Primeros pasos) se conserva; si no, el primer recurso visible.
+        recursoId:
+          (navegacionNuevaCita.recursoId && recursos.some((r) => r.id === navegacionNuevaCita.recursoId) ? navegacionNuevaCita.recursoId : undefined) ??
+          recursos.find((r) => !recursosOcultos.has(r.id))?.id ??
+          recursos[0]?.id,
       },
       isEditing: false,
     });
