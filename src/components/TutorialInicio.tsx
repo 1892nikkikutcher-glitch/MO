@@ -47,7 +47,7 @@ export default function TutorialInicio({
   avisoListo: boolean;
   onIr: (destino: DestinoTutorial) => void;
 }) {
-  const { clinicInfo, recursos, patients, citas, presupuestosPorPaciente, pagosPorPaciente, miRol, pendingInvite } =
+  const { clinicInfo, patients, citas, presupuestosPorPaciente, pagosPorPaciente, miRol, pendingInvite } =
     usePatientData();
   const [abierto, setAbierto] = useState(false);
   const [paso, setPaso] = useState(0);
@@ -57,14 +57,12 @@ export default function TutorialInicio({
   const datos: DatosTutorial = useMemo(
     () => ({
       consultorioCapturado: !!(clinicInfo?.nombre?.trim() && (clinicInfo.telefono?.trim() || clinicInfo.direccion?.trim())),
-      hayMedicos: recursos.some((r) => r.tipo === "medico"),
-      hayMedicoConCedula: recursos.some((r) => r.tipo === "medico" && !!r.cedulaProfesional?.trim()),
       hayPacientes: patients.length > 0,
       hayCitas: citas.length > 0,
       hayPresupuestos: Object.values(presupuestosPorPaciente).some((l) => l.length > 0),
       hayPagos: Object.values(pagosPorPaciente).some((l) => l.length > 0),
     }),
-    [clinicInfo, recursos, patients, citas, presupuestosPorPaciente, pagosPorPaciente],
+    [clinicInfo, patients, citas, presupuestosPorPaciente, pagosPorPaciente],
   );
   const yaTieneActividad = datos.hayPacientes || datos.hayCitas;
 

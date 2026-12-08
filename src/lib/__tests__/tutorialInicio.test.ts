@@ -10,8 +10,6 @@ import {
 
 const vacio: DatosTutorial = {
   consultorioCapturado: false,
-  hayMedicos: false,
-  hayMedicoConCedula: false,
   hayPacientes: false,
   hayCitas: false,
   hayPresupuestos: false,
@@ -21,12 +19,9 @@ const vacio: DatosTutorial = {
 const ids = (rol: Parameters<typeof pasosParaRol>[0]) => pasosParaRol(rol).map((p) => p.id);
 
 describe("pasos del tutorial", () => {
-  it("empiezan por el consultorio y el médico, y el primer paciente va antes que la primera cita", () => {
+  it("son cinco, empiezan por el consultorio y siguen el orden de trabajo: paciente, cita, presupuesto, cobro", () => {
     const orden = PASOS_TUTORIAL.map((p) => p.id);
-    expect(orden[0]).toBe("consultorio");
-    expect(orden.indexOf("medicos")).toBeLessThan(orden.indexOf("receta"));
-    expect(orden.indexOf("paciente")).toBeLessThan(orden.indexOf("cita"));
-    expect(orden.indexOf("cita")).toBeLessThan(orden.indexOf("pago"));
+    expect(orden).toEqual(["consultorio", "paciente", "cita", "expediente", "pago"]);
   });
 
   it("cada paso tiene qué es, cómo se hace y un botón que lleva a algún lado", () => {
@@ -49,10 +44,9 @@ describe("pasos por rol", () => {
     expect(ids("admin")).toHaveLength(PASOS_TUTORIAL.length);
   });
 
-  it("el colaborador no ve cobro ni equipo, pero sí consultorio y receta", () => {
+  it("el colaborador no ve el cobro, pero sí consultorio y cita", () => {
     const colaborador = ids("colaborador");
     expect(colaborador).not.toContain("pago");
-    expect(colaborador).not.toContain("equipo");
     expect(colaborador).toContain("consultorio");
     expect(colaborador).toContain("cita");
   });
@@ -60,9 +54,8 @@ describe("pasos por rol", () => {
   it("el cirujano dentista no ve lo administrativo (su menú no lo muestra)", () => {
     const dentista = ids("odontologo");
     expect(dentista).not.toContain("consultorio");
-    expect(dentista).not.toContain("receta");
     expect(dentista).not.toContain("pago");
-    expect(dentista).toEqual(["medicos", "paciente", "cita", "expediente", "recetas"]);
+    expect(dentista).toEqual(["paciente", "cita", "expediente"]);
   });
 });
 
@@ -72,17 +65,18 @@ describe("pasos hechos", () => {
   it("se marcan con los datos de la clínica", () => {
     expect(pasoEstaHecho(paso("paciente"), vacio)).toBe(false);
     expect(pasoEstaHecho(paso("paciente"), { ...vacio, hayPacientes: true })).toBe(true);
-    expect(pasoEstaHecho(paso("receta"), { ...vacio, hayMedicoConCedula: true })).toBe(true);
+    expect(pasoEstaHecho(paso("consultorio"), { ...vacio, consultorioCapturado: true })).toBe(true);
   });
 
-  it("un paso informativo nunca aparece como hecho", () => {
-    expect(pasoEstaHecho(paso("recetas"), { ...vacio, hayCitas: true })).toBe(false);
+  it("un paso no aparece como hecho hasta que sus datos existen", () => {
+    expect(pasoEstaHecho(paso("cita"), vacio)).toBe(false);
+    expect(pasoEstaHecho(paso("pago"), { ...vacio, hayCitas: true })).toBe(false);
   });
 
   it("el avance cuenta solo los pasos que se pueden comprobar", () => {
     const todos = PASOS_TUTORIAL;
-    expect(avanceTutorial(todos, vacio)).toEqual({ hechos: 0, total: 7 });
-    expect(avanceTutorial(todos, { ...vacio, hayPacientes: true, hayCitas: true })).toEqual({ hechos: 2, total: 7 });
+    expect(avanceTutorial(todos, vacio)).toEqual({ hechos: 0, total: 5 });
+    expect(avanceTutorial(todos, { ...vacio, hayPacientes: true, hayCitas: true })).toEqual({ hechos: 2, total: 5 });
   });
 });
 
