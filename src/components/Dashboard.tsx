@@ -89,6 +89,8 @@ import { MoConectaProvider, useMoConecta } from "@/context/MoConectaContext";
 import { casosPorAtender } from "@/lib/casosConectados";
 import MoConecta from "./pages/MoConecta";
 import SelectorClinica from "./SelectorClinica";
+import UnirseAClinicaDialog from "./UnirseAClinicaDialog";
+import { codigoDeLaLiga } from "@/lib/unionClinica";
 
 const paginasConstruidas = new Set([
   "inicio",
@@ -276,6 +278,14 @@ function SunIcon() {
 }
 
 /** Ícono de "barra lateral": una ventana con el panel del lado en que está la barra. */
+function UnirseIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" className="shrink-0">
+      <path d="M3 21v-1.5A4.5 4.5 0 0 1 7.5 15h3A4.5 4.5 0 0 1 15 19.5V21M9 11.5a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5ZM18 8v6M15 11h6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function BarraLateralIcon({ lado }: { lado: "izquierda" | "derecha" }) {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" className="shrink-0">
@@ -729,6 +739,17 @@ function DashboardBody({
   const [mostrarSugerencia, setMostrarSugerencia] = useState(false);
   const [mostrarCompartir, setMostrarCompartir] = useState(false);
   const [mostrarSelectorClinica, setMostrarSelectorClinica] = useState(false);
+  // Unirse a una clínica con su código: se abre a mano (botón del encabezado) o solo, si la sesión llegó desde el QR/liga
+  // de una clínica (`?unirse=CODIGO`), con el código ya escrito.
+  const [dialogoUnirse, setDialogoUnirse] = useState<{ codigo?: string } | null>(null);
+  useEffect(() => {
+    const codigo = codigoDeLaLiga(window.location.search);
+    if (!codigo) return;
+    setDialogoUnirse({ codigo });
+    const url = new URL(window.location.href);
+    url.searchParams.delete("unirse");
+    window.history.replaceState(null, "", url.pathname + (url.search || "") + url.hash);
+  }, []);
   const [mostrarSelectorTema, setMostrarSelectorTema] = useState(false);
   // Comparten esquina: el Asistente se esconde mientras el abanico de
   // navegación está abierto, así que ambos necesitan enterarse del mismo
@@ -961,6 +982,14 @@ function DashboardBody({
                   <BarraLateralIcon lado={ladoNav} />
                 </button>
                 <button
+                  onClick={() => setDialogoUnirse({})}
+                  title="Unirme a otra clínica con un código"
+                  aria-label="Unirme a otra clínica con un código"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink/60 transition-colors hover:bg-surface hover:text-ink"
+                >
+                  <UnirseIcon />
+                </button>
+                <button
                   onClick={() => setMostrarSelectorTema(true)}
                   title="Apariencia: Claro, Oscuro o Sistema"
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink/60 transition-colors hover:bg-surface hover:text-ink"
@@ -1177,6 +1206,13 @@ function DashboardBody({
             window.location.reload();
           }}
           onCancelar={() => setMostrarSelectorClinica(false)}
+        />
+      )}
+
+      {dialogoUnirse && (
+        <UnirseAClinicaDialog
+          codigoInicial={dialogoUnirse.codigo}
+          onCerrar={() => setDialogoUnirse(null)}
         />
       )}
 

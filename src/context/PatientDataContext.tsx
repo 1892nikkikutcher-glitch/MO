@@ -46,6 +46,7 @@ import {
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { construirRegistroAcceso, type RegistroBitacoraAcceso } from "@/lib/bitacoraAcceso";
+import { generarCodigoUnion } from "@/lib/unionClinica";
 import { confirmarHorarioPuro } from "@/lib/horarioAtencion";
 import {
   horarioInicial,
@@ -1116,6 +1117,10 @@ type PatientDataContextValue = {
   bitacoraAcceso: RegistroBitacoraAcceso[];
   /** ¿Esta sesión es el dueño registrado de la clínica? (puede transferir la administración) */
   esDuenoRegistrado: boolean;
+  /** Código general vigente de la clínica (null si no hay). Solo lo ve un administrador. */
+  codigoUnion: string | null;
+  generarCodigoUnionClinica: () => Promise<string>;
+  desactivarCodigoUnionClinica: () => Promise<void>;
   desactivarColaborador: (memberId: string) => Promise<void>;
   reactivarColaborador: (memberId: string) => Promise<void>;
   aprobarSolicitudUnion: (memberId: string, rol: RolClinica) => Promise<void>;
@@ -1527,6 +1532,7 @@ export function PatientDataProvider({
 
   const [miembrosDeLaClinica, setMiembrosDeLaClinica] = useState<ClinicMember[]>([]);
   const [bitacoraAcceso, setBitacoraAcceso] = useState<RegistroBitacoraAcceso[]>([]);
+  const [codigoUnion, setCodigoUnion] = useState<string | null>(null);
   const colaboradoresActivos = miembrosDeLaClinica.filter((m) => m.status === "active");
   const colaboradoresInactivos = miembrosDeLaClinica.filter((m) => m.status === "inactivo");
   const solicitudesUnion = miembrosDeLaClinica.filter((m) => m.status === "pendiente");
@@ -1544,8 +1550,14 @@ export function PatientDataProvider({
       setMiembrosDeLaClinica([]);
       setInvitacionesPendientes([]);
       setBitacoraAcceso([]);
+      setCodigoUnion(null);
       return;
     }
+    const unsubCodigo = onSnapshot(
+      query(collection(db, "clinicCodigos"), where("clinicId", "==", clinicUid), where("activo", "==", true)),
+      (snap) => setCodigoUnion(snap.docs[0]?.id ?? null),
+      (err) => console.error("No se pudo leer el código de la clínica", err)
+    );
     const unsubMembers = onSnapshot(
       query(collection(db, "clinicMembers"), where("clinicId", "==", clinicUid)),
       (snap) => setMiembrosDeLaClinica(snap.docs.map((d) => d.data() as ClinicMember))
@@ -1575,6 +1587,7 @@ export function PatientDataProvider({
       unsubMembers();
       unsubInvites();
       unsubBitacora();
+      unsubCodigo();
     };
   }, [clinicUid, rol]);
 
@@ -3544,6 +3557,31 @@ export function PatientDataProvider({
     }
   };
 
+  /** Crea un código nuevo y apaga el anterior (si lo había). Si por casualidad el código ya lo usa otra clínica,
+   * Firestore rechaza el lote y se intenta con otro. */
+  const generarCodigoUnionClinica = async (): Promise<string> => {
+    if (!clinicUid) throw new Error("Sin clínica activa.");
+    let ultimoError: unknown = null;
+    for (let intento = 0; intento < 5; intento += 1) {
+      const codigo = generarCodigoUnion();
+      const lote = writeBatch(db);
+      if (codigoUnion) lote.update(doc(db, "clinicCodigos", codigoUnion), { activo: false, clinicId: clinicUid });
+      lote.set(doc(db, "clinicCodigos", codigo), { clinicId: clinicUid, activo: true, creadoPorUid: uid, creadoEl: new Date().toISOString() });
+      try {
+        await lote.commit();
+        return codigo;
+      } catch (err) {
+        ultimoError = err;
+      }
+    }
+    throw ultimoError instanceof Error ? ultimoError : new Error("No se pudo generar el código.");
+  };
+
+  const desactivarCodigoUnionClinica = async () => {
+    if (!clinicUid || !codigoUnion) return;
+    await updateDoc(doc(db, "clinicCodigos", codigoUnion), { activo: false });
+  };
+
   /** Quita el acceso de inmediato pero conserva el registro: lo que esa persona firmó o capturó sigue siendo
    * suyo en el historial, y se puede reactivar. */
   const desactivarColaborador = async (memberId: string) => {
@@ -3887,6 +3925,9 @@ export function PatientDataProvider({
         solicitudesUnion,
         bitacoraAcceso,
         esDuenoRegistrado: !!uid && clinicInfo?.ownerId === uid,
+        codigoUnion,
+        generarCodigoUnionClinica,
+        desactivarCodigoUnionClinica,
         desactivarColaborador,
         reactivarColaborador,
         aprobarSolicitudUnion,

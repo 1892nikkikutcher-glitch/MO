@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
+import { enlaceDeUnion, formatearCodigoUnion } from "@/lib/unionClinica";
 import { usePatientData } from "@/context/PatientDataContext";
 import type { RolClinica, Recurso } from "@/lib/patientData";
 import { describirRegistroAcceso, etiquetaAccionAcceso, fechaDeRegistroAcceso } from "@/lib/bitacoraAcceso";
@@ -158,6 +160,9 @@ export default function Colaboradores() {
     solicitudesUnion,
     bitacoraAcceso,
     esDuenoRegistrado,
+    codigoUnion,
+    generarCodigoUnionClinica,
+    desactivarCodigoUnionClinica,
     desactivarColaborador,
     reactivarColaborador,
     aprobarSolicitudUnion,
@@ -201,6 +206,8 @@ export default function Colaboradores() {
   const [confirmandoTransferencia, setConfirmandoTransferencia] = useState(false);
   const [errorTransferencia, setErrorTransferencia] = useState("");
   const [rolAlAprobar, setRolAlAprobar] = useState<Record<string, RolClinica>>({});
+  const [errorCodigo, setErrorCodigo] = useState("");
+  const [codigoCopiado, setCodigoCopiado] = useState(false);
 
   if (miRol !== "admin") {
     return (
@@ -524,6 +531,57 @@ export default function Colaboradores() {
             </table>
           </div>
         )}
+      </div>
+
+      <div className="space-y-3 rounded-2xl border border-edge/10 bg-surface p-6">
+        <h3 className="text-sm font-semibold uppercase tracking-wide text-ink/60">Código de la clínica</h3>
+        <p className="text-xs text-ink/50">
+          Comparte este código o el QR con quien quieras que se una al equipo. Escribirlo <strong>no da acceso</strong>:
+          la persona queda en «Solicitudes para unirse» hasta que tú la apruebes y le elijas un rol. Si el código llega
+          a manos equivocadas, desactívalo o genera uno nuevo.
+        </p>
+        {codigoUnion ? (
+          <div className="flex flex-wrap items-center gap-5">
+            <div className="rounded-xl bg-white p-2">
+              <QRCodeSVG value={enlaceDeUnion(typeof window !== "undefined" ? window.location.origin : "", codigoUnion)} size={112} />
+            </div>
+            <div className="space-y-2">
+              <div className="font-mono text-2xl font-semibold tracking-widest text-ink">{formatearCodigoUnion(codigoUnion)}</div>
+              <div className="flex flex-wrap gap-3 text-xs font-semibold">
+                <button
+                  onClick={async () => {
+                    await navigator.clipboard?.writeText(enlaceDeUnion(window.location.origin, codigoUnion)).catch(() => {});
+                    setCodigoCopiado(true);
+                    setTimeout(() => setCodigoCopiado(false), 2000);
+                  }}
+                  className="text-accent"
+                >
+                  {codigoCopiado ? "Liga copiada" : "Copiar liga"}
+                </button>
+                <button
+                  onClick={() => generarCodigoUnionClinica().catch((e) => setErrorCodigo(e instanceof Error ? e.message : "No se pudo generar el código."))}
+                  className="text-accent"
+                >
+                  Generar uno nuevo
+                </button>
+                <button onClick={() => desactivarCodigoUnionClinica()} className="text-danger">
+                  Desactivar código
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <button
+            onClick={() => {
+              setErrorCodigo("");
+              generarCodigoUnionClinica().catch((e) => setErrorCodigo(e instanceof Error ? e.message : "No se pudo generar el código."));
+            }}
+            className="rounded-lg border border-accent/60 bg-accent/15 px-4 py-2 text-sm font-semibold text-accent hover:bg-accent/25"
+          >
+            Generar código de la clínica
+          </button>
+        )}
+        {errorCodigo && <p className="text-xs text-danger">{errorCodigo}</p>}
       </div>
 
       {solicitudesUnion.length > 0 && (

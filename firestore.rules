@@ -258,6 +258,16 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // CÓDIGO GENERAL DE LA CLÍNICA (y su QR): el id del documento ES el código. Solo identifica la clínica para
+    // iniciar una solicitud (/api/clinicas/solicitar-union, con Admin SDK); nunca da acceso por sí mismo. Un
+    // administrador de esa clínica lo crea, lo ve y lo desactiva; crear solo funciona si el código aún no existe.
+    match /clinicCodigos/{codigo} {
+      allow read: if isClinicAdmin(resource.data.clinicId);
+      allow create: if isClinicAdmin(request.resource.data.clinicId) && request.resource.data.activo == true;
+      allow update: if isClinicAdmin(resource.data.clinicId) && request.resource.data.clinicId == resource.data.clinicId;
+      allow delete: if isClinicAdmin(resource.data.clinicId);
+    }
+
     match /clinicMembers/{memberId} {
       // OJO: esta regla NO puede depender de isClinicAdmin()/isActiveMember() aquí,
       // porque esas funciones hacen get() sobre la propia colección clinicMembers —
