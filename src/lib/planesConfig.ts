@@ -28,7 +28,7 @@ export const REFERIDOS = {
   // 28 días = 4 semanas exactas.
   diasParaQuienInvita: 28,
   diasParaElInvitado: 28,
-  topeDiasPorReferidos: 360,
+  topeDiasPorReferidos: 364, // 13 referidos de 28 días = 52 semanas
   /** Un código solo se puede aplicar en una clínica recién creada (días desde su registro). */
   ventanaParaAplicarCodigoDias: 7,
 } as const;
