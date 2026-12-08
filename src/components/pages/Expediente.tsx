@@ -112,6 +112,16 @@ const expedienteTabs = [
 
 type ExpedienteTab = (typeof expedienteTabs)[number];
 
+/** Pestañas clínicas: se esconden a quien el administrador le quitó lo clínico. El especialista externo solo ve las
+ * clínicas de sus casos (las reglas de Firestore y Storage lo aplican de verdad; esto evita pantallas vacías). */
+const PESTANAS_CLINICAS: readonly ExpedienteTab[] = ["Historia Clínica", "Fotografías", "Notas de Evolución y Seguimiento"];
+const PESTANAS_DEL_ESPECIALISTA: readonly ExpedienteTab[] = ["Datos del Paciente", ...PESTANAS_CLINICAS];
+function pestanaPermitida(tab: ExpedienteTab, rol: string | null | undefined, permisoClinico: boolean): boolean {
+  if (rol === "especialista") return PESTANAS_DEL_ESPECIALISTA.includes(tab);
+  if (!permisoClinico) return !PESTANAS_CLINICAS.includes(tab);
+  return true;
+}
+
 
 function buildResumenExpediente(
   patient: Patient,
@@ -1263,6 +1273,8 @@ export default function Expediente({
     recursos,
     formatosWhatsapp,
     puedeVerFinanzas,
+    puedeCobrar,
+    permisoClinico,
     miRol,
     historiaClinicaTemplate,
     historiaClinicaPorPaciente,
@@ -1313,9 +1325,10 @@ export default function Expediente({
   }, [initialTab]);
 
   useEffect(() => {
-    if (activeTab === "Pagos" && !puedeVerFinanzas) setActiveTab(expedienteTabs[0]);
+    if (activeTab === "Pagos" && !puedeCobrar) setActiveTab(expedienteTabs[0]);
     if (activeTab === "Cashback" && miRol !== "admin") setActiveTab(expedienteTabs[0]);
-  }, [activeTab, puedeVerFinanzas, miRol]);
+    if (!pestanaPermitida(activeTab, miRol, permisoClinico)) setActiveTab(expedienteTabs[0]);
+  }, [activeTab, puedeCobrar, miRol, permisoClinico]);
 
   // Carrusel de pestañas con movimiento perpetuo, como un anuncio: se
   // desplaza solo, lento, y se detiene en cuanto el mouse/dedo se acerca —
@@ -1518,7 +1531,9 @@ export default function Expediente({
     window.open(urlWhatsApp(patient.phone, texto), "_blank");
   };
 
-  const tabsVisibles = expedienteTabs.filter((tab) => (tab !== "Pagos" || puedeVerFinanzas) && (tab !== "Cashback" || miRol === "admin"));
+  const tabsVisibles = expedienteTabs.filter(
+    (tab) => (tab !== "Pagos" || puedeCobrar) && (tab !== "Cashback" || miRol === "admin") && pestanaPermitida(tab, miRol, permisoClinico)
+  );
 
   return (
     <div className="space-y-6">

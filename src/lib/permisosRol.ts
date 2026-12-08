@@ -6,6 +6,7 @@ export const etiquetaRolClinica: Record<RolClinica, string> = {
   admin: "Administrador",
   colaborador: "Colaborador",
   odontologo: "Cirujano dentista",
+  especialista: "Especialista externo",
 };
 
 export const descripcionRolClinica: Record<RolClinica, string> = {
@@ -14,6 +15,8 @@ export const descripcionRolClinica: Record<RolClinica, string> = {
     "Ve y edita pacientes, agenda, recetas, presupuestos y fotografías (puede subir archivos); no ve pagos ni cortes de caja y no puede eliminar nada: si se equivoca, avisa al administrador.",
   odontologo:
     "Atiende como empleado: ve y edita pacientes, historia clínica, odontograma, recetas, notas y agenda, pero no ve pagos ni finanzas y no puede eliminar nada.",
+  especialista:
+    "Persona externa a la clínica: solo ve los casos que le asignes (expediente clínico y fotografías) y escribe sus propias notas en ellos. No ve la agenda, los demás pacientes ni las finanzas, y no puede eliminar nada.",
 };
 
 /** Solo el administrador elimina registros (pacientes, citas, presupuestos, notas, fotos...). Es la misma
@@ -32,6 +35,8 @@ export const MENSAJE_ROL_SIN_PERMISO_ELIMINAR =
 const MODULOS_OCULTOS_POR_ROL: Record<RolClinica, string[]> = {
   admin: [],
   colaborador: ["cashback", "facturacion"],
+  // El especialista solo trabaja desde Pacientes (sus casos): nada más del menú.
+  especialista: ["agenda", "recetas", "proveedores", "mo-conecta", "documentos", "educacion", "campanas-salud", "membresias", "cashback", "reportes", "administracion", "asistencia", "gastos", "facturacion", "regulacion-sanitaria", "rpbi", "contabilidad", "planes"],
   odontologo: ["cashback", "facturacion", "reportes", "administracion", "asistencia", "gastos", "regulacion-sanitaria", "rpbi", "contabilidad", "planes"],
 };
 

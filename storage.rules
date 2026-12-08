@@ -4,27 +4,49 @@ service firebase.storage {
 
     // Quién es quién en una clínica (la misma colección clinicMembers que usa firestore.rules; el
     // dueño de la clínica es quien tiene uid == clinicId).
+    //
+    // El dueño es quien tiene uid == clinicId SOLO mientras siga siendo el dueño registrado de la clínica
+    // (`clinics/{id}.ownerId`): al transferir la administración, el dueño anterior pierde ese acceso de
+    // origen y se rige por su membresía como cualquier otra persona.
     function esDuenoDeClinica(clinicId) {
-      return request.auth != null && request.auth.uid == clinicId;
+      return request.auth != null && request.auth.uid == clinicId
+        && (!firestore.exists(/databases/(default)/documents/clinics/$(clinicId))
+            || firestore.get(/databases/(default)/documents/clinics/$(clinicId)).data.ownerId == request.auth.uid);
     }
     function miembro(clinicId) {
       return firestore.get(/databases/(default)/documents/clinicMembers/$(clinicId + '_' + request.auth.uid));
     }
+    // Integrante activo del EQUIPO (administrador, colaborador, cirujano dentista). El especialista externo no
+    // cuenta aquí: solo ve las fotos de los casos que se le asignaron (`especialistaDelCaso`).
     function esMiembroActivo(clinicId) {
       return esDuenoDeClinica(clinicId)
         || (request.auth != null
             && firestore.exists(/databases/(default)/documents/clinicMembers/$(clinicId + '_' + request.auth.uid))
-            && miembro(clinicId).data.status == 'active');
+            && miembro(clinicId).data.status == 'active'
+            && miembro(clinicId).data.role != 'especialista');
     }
     function esAdministrador(clinicId) {
       return esDuenoDeClinica(clinicId)
         || (esMiembroActivo(clinicId) && miembro(clinicId).data.role == 'admin');
     }
+    // Lo clínico (fotos, estudios) se puede quitar a una persona del equipo con `permisoClinico: false`; ausente = se ve.
+    function equipoConAccesoClinico(clinicId) {
+      return esDuenoDeClinica(clinicId)
+        || (esMiembroActivo(clinicId) && miembro(clinicId).data.get('permisoClinico', true) != false);
+    }
+    function especialistaDelCaso(clinicId, patientId) {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/clinicMembers/$(clinicId + '_' + request.auth.uid))
+        && miembro(clinicId).data.status == 'active'
+        && miembro(clinicId).data.role == 'especialista'
+        && patientId in miembro(clinicId).data.get('casosAsignados', []);
+    }
 
     // Fotos de pacientes (perfil, extraorales, intraorales, INE, radiografías): todo el equipo activo de la
     // clínica las ve y sube nuevas; reemplazar o borrar un archivo solo lo hace el administrador.
     match /users/{clinicId}/pacientes/{patientId}/fotos/{allPaths=**} {
-      allow read, create: if esMiembroActivo(clinicId);
+      allow read: if equipoConAccesoClinico(clinicId) || especialistaDelCaso(clinicId, patientId);
+      allow create: if equipoConAccesoClinico(clinicId);
       // Pisar un archivo que ya existe cuenta como "update" en Cloud Storage: solo el administrador. Las fotos de MO siempre se
       // suben con un nombre nuevo, así que subir no necesita pisar nada.
       allow update, delete: if esAdministrador(clinicId);
@@ -33,7 +55,7 @@ service firebase.storage {
     // Firma de acuse de recepción de una devolución de pago (ver
     // firmaRecepcionDevolucion.ts) — mismo criterio que fotos/** arriba.
     match /users/{clinicId}/pacientes/{patientId}/devoluciones/{devolucionId}/{allPaths=**} {
-      allow read, write: if request.auth != null && request.auth.uid == clinicId;
+      allow read, write: if esAdministrador(clinicId);
     }
 
     // MO CONECTA — los archivos de una interconsulta viven en

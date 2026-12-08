@@ -6,6 +6,7 @@
 import { collection, doc, getDocs, setDoc, type Firestore } from "firebase/firestore";
 import { mismoNombre } from "./migracionIdentidadDoctor";
 import { elegirColorDisponible, type Recurso } from "./patientData";
+import { rutaDatosClinica } from "@/lib/clinicaId";
 
 /** Id fijo: dos ejecuciones casi simultáneas convergen al mismo documento en vez de duplicar al médico. */
 export const ID_MEDICO_ADMINISTRADOR = "medico_administrador";
@@ -28,7 +29,7 @@ export async function asegurarMedicoAdministrador(
   const nombre = nombreAdministrador?.trim();
   if (!nombre) return false;
   // Lectura directa (no el estado del contexto, que puede estar aún vacío porque no ha terminado de cargar).
-  const snap = await getDocs(collection(db, `users/${clinicUid}/recursos`));
+  const snap = await getDocs(collection(db, `${rutaDatosClinica(clinicUid)}/recursos`));
   const recursos = snap.docs.map((d) => ({ ...(d.data() as Recurso), id: d.id }));
   if (!debeCrearMedicoAdministrador(nombre, recursos)) return false;
   const medico: Recurso = {
@@ -37,6 +38,6 @@ export async function asegurarMedicoAdministrador(
     tipo: "medico",
     color: elegirColorDisponible(recursos.map((r) => r.color)),
   };
-  await setDoc(doc(db, `users/${clinicUid}/recursos`, medico.id), medico);
+  await setDoc(doc(db, `${rutaDatosClinica(clinicUid)}/recursos`, medico.id), medico);
   return true;
 }

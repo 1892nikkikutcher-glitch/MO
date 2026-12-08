@@ -1,6 +1,7 @@
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 import { storage } from "./firebase";
 import type { FotoPaciente } from "./patientData";
+import { rutaDatosClinica } from "@/lib/clinicaId";
 
 /** Reescala una imagen a un lado máximo razonable (por default pensado
  * para que una identificación oficial o una foto clínica se sigan
@@ -62,7 +63,7 @@ export async function subirFotoPaciente(
 ): Promise<FotoPaciente> {
   const blob = await reescalarImagen(file, opciones?.maxLado, opciones?.calidad);
   const nombreArchivo = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
-  const path = `users/${clinicUid}/pacientes/${patientId}/fotos/${carpeta}/${nombreArchivo}`;
+  const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/fotos/${carpeta}/${nombreArchivo}`;
   const storageRef = ref(storage, path);
   await conTimeout(
     uploadBytes(storageRef, blob, { contentType: "image/jpeg" }),

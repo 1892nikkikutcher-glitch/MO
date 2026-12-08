@@ -580,9 +580,15 @@ export function pruebaVencida(suscripcion: Pick<SuscripcionPlan, "planActivo" | 
 }
 
 /** "odontologo" = Cirujano dentista: atiende y edita, pero no elimina ni ve finanzas (ver permisosRol.ts). */
-export type RolClinica = "admin" | "colaborador" | "odontologo";
+/** `especialista` es una persona externa a la clínica (por ejemplo un endodoncista invitado): solo ve los casos que
+ * un administrador le asigna (`casosAsignados`), no la agenda, las finanzas ni a los demás pacientes. */
+export type RolClinica = "admin" | "colaborador" | "odontologo" | "especialista";
 
-/** Documento `clinics/{clinicId}` — clinicId es el uid del dueño. */
+export type EstadoMiembro = "active" | "pendiente" | "inactivo";
+
+/** Documento `clinics/{clinicId}`. El id de la clínica es una cadena estable que no cambia nunca (en las clínicas
+ * que ya existían coincide con el uid de su fundador, y así se queda): lo que cambia es `ownerId`, el dueño
+ * registrado, que se puede transferir a otro administrador sin tocar citas, expedientes, documentos ni pagos. */
 export type ClinicInfo = {
   ownerId: string;
   nombre: string;
@@ -664,11 +670,24 @@ export type ClinicMember = {
   correo: string;
   whatsapp?: string;
   role: RolClinica;
-  status: "active";
+  /** `active` entra y trabaja; `pendiente` pidió unirse con el código de la clínica y espera la aprobación de un
+   * administrador; `inactivo` ya no tiene acceso pero su registro (y todo lo que firmó o capturó) se conserva. */
+  status: EstadoMiembro;
+  /** Quién aprobó o activó este acceso y cuándo (ISO). Solo informativo: la verdad está en `clinicAccessLog`. */
+  aprobadoPorUid?: string;
+  aprobadoEl?: string;
   /** Ausente o vacío = sin restricción, ve todos los recursos/calendarios
    * de la Agenda. Con al menos un id de recurso (médico o unidad), limita
    * qué citas puede ver/editar este colaborador — ver firestore.rules. */
   recursosVisibles?: string[];
+  /** Solo para `especialista`: ids de los pacientes (casos) que puede ver y en los que puede escribir notas propias.
+   * Quitarle un id le corta el acceso a ese caso al instante (las reglas lo leen en cada petición). */
+  casosAsignados?: string[];
+  /** Ausente o `true` = ve y escribe lo clínico (historia, diagnóstico, plan, notas, recetas, fotos); `false` lo
+   * quita. Lo cambia solo un administrador. */
+  permisoClinico?: boolean;
+  /** `true` permite ver y registrar cobros (no corregirlos ni borrarlos); ausente o `false`, no. */
+  permisoCobros?: boolean;
 };
 
 /** ClinicMember + el nombre de esa clínica (de `clinics/{clinicId}.nombre`,

@@ -6,6 +6,7 @@
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { storage } from "./firebase";
 import type { FirmaPaciente, TipoFirmante } from "./notasEvolucion";
+import { rutaDatosClinica } from "@/lib/clinicaId";
 
 /** Mismo límite que fotosPaciente.ts — Storage reintenta internamente hasta
  * ~2 minutos antes de rechazar una subida atorada; sin este límite propio,
@@ -24,7 +25,7 @@ export async function subirFirmaPacienteNota(
   blob: Blob,
   datos: { tipoFirmante: TipoFirmante; nombreFirmante: string; relacionConPaciente?: string }
 ): Promise<FirmaPaciente> {
-  const path = `users/${clinicUid}/pacientes/${patientId}/notasEvolucion/${notaId}/firmaPaciente.png`;
+  const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/notasEvolucion/${notaId}/firmaPaciente.png`;
   const storageRef = ref(storage, path);
   await conTimeout(
     uploadBytes(storageRef, blob, { contentType: "image/png" }),

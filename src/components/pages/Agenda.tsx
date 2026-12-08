@@ -56,6 +56,7 @@ import { CompartirCalendarioDialog } from "@/components/pages/CalendariosCompart
 import { mensajeReagendarCita, pacientesPorReagendar } from "@/lib/pacientesPorReagendar";
 import { formatFechaCita } from "@/lib/patientData";
 import { textoMotivoNoAsistencia } from "@/lib/noAsistencia";
+import { rutaDatosClinica } from "@/lib/clinicaId";
 
 type VistaAgenda = "semana" | "3dias" | "dia" | "mes";
 const VISTAS_AGENDA = ["semana", "3dias", "dia", "mes"] as const;
@@ -95,7 +96,7 @@ function useCitasEnRango(clinicUid: string | null, desdeISO: string, hastaISO: s
       return;
     }
     const q = query(
-      collection(db, `users/${clinicUid}/citas`),
+      collection(db, `${rutaDatosClinica(clinicUid)}/citas`),
       where("fecha", ">=", desdeISO),
       where("fecha", "<=", hastaISO)
     );

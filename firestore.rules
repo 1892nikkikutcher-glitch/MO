@@ -86,8 +86,22 @@ service cloud.firestore {
     // en todas las profundidades de sus colecciones. Se conserva intacta: todos los
     // módulos existentes (agenda, expediente, odontograma, presupuestos, pagos, etc.)
     // siguen dependiendo de ella hasta que se migren a la capa multi-clínica.
+    //
+    // CAMBIO (identidad de clínica): ese acceso total solo lo conserva quien SIGUE siendo el dueño registrado de la
+    // clínica (`clinics/{userId}.ownerId`), más los datos personales de cada profesional (contactosColegas,
+    // preferenciasConecta), que son suyos pase lo que pase con la clínica. Antes el primer dueño conservaba para
+    // siempre el control de `users/{su uid}/**` aunque la administración pasara a otra persona. Cuando la
+    // administración se transfiere (ver `clinics` abajo), el equipo se rige solo por `clinicMembers`.
+    function esPropietarioVigente(clinicId) {
+      return signedIn() && request.auth.uid == clinicId
+        && (!exists(/databases/$(database)/documents/clinics/$(clinicId))
+            || get(/databases/$(database)/documents/clinics/$(clinicId)).data.ownerId == request.auth.uid);
+    }
+    function esRutaPersonal() {
+      return string(request.path).matches('.*/documents/users/[^/]+/(contactosColegas|preferenciasConecta)(/.*)?');
+    }
     match /users/{userId}/{allPaths=**} {
-      allow read: if signedIn() && request.auth.uid == userId;
+      allow read: if signedIn() && request.auth.uid == userId && (esRutaPersonal() || esPropietarioVigente(userId));
       // DESPLEGADO (v3 §9): sin esta condición extra, el candado de
       // escritura de las coincidencias específicas de más abajo no
       // protegería nada contra el propio dueño de la cuenta — este
@@ -99,6 +113,7 @@ service cloud.firestore {
       // nada de verdad — pero la regla ya está viva, lista para cuando
       // exista el primer documento migrado.
       allow write: if signedIn() && request.auth.uid == userId
+        && (esRutaPersonal() || esPropietarioVigente(userId))
         && !esRutaNotaEvolucion()
         && (!esRutaClinicaCompartible(allPaths) || escrituraClinicaLocalPermitida(userId, allPaths[1]));
     }
@@ -115,10 +130,34 @@ service cloud.firestore {
     function memberDoc(clinicId) {
       return get(/databases/$(database)/documents/clinicMembers/$(clinicId + '_' + request.auth.uid));
     }
-    function isActiveMember(clinicId) {
+    // Cualquier integrante activo, de cualquier rol (incluye al especialista externo). Sirve para lo mínimo que
+    // todos necesitan, como ver los datos básicos de la clínica a la que pertenecen.
+    function esMiembroActivo(clinicId) {
       return signedIn()
         && exists(/databases/$(database)/documents/clinicMembers/$(clinicId + '_' + request.auth.uid))
         && memberDoc(clinicId).data.status == 'active';
+    }
+    // Integrante del EQUIPO de la clínica (administrador, colaborador/recepción, cirujano dentista). El especialista
+    // externo NO entra aquí a propósito: solo ve los casos que se le asignaron (ver `esEspecialistaDelCaso`), así que
+    // ninguna regla de acceso amplio (pacientes, agenda, presupuestos, pagos...) le abre nada.
+    function isActiveMember(clinicId) {
+      return esMiembroActivo(clinicId) && memberDoc(clinicId).data.role != 'especialista';
+    }
+    // Especialista externo con ese expediente asignado y acceso vigente. Quitarle el caso o desactivarlo corta el
+    // acceso al instante (se lee en cada petición).
+    function esEspecialistaDelCaso(clinicId, patientId) {
+      return esMiembroActivo(clinicId)
+        && memberDoc(clinicId).data.role == 'especialista'
+        && patientId in memberDoc(clinicId).data.get('casosAsignados', []);
+    }
+    // Permisos que el administrador puede dar o quitar a una persona del equipo. Ausente = comportamiento de
+    // siempre (lo clínico se ve, los cobros no); solo un valor explícito lo cambia.
+    function permisoClinicoVigente(clinicId) {
+      return isActiveMember(clinicId) && memberDoc(clinicId).data.get('permisoClinico', true) != false;
+    }
+    function puedeCobrar(clinicId) {
+      return isClinicAdmin(clinicId)
+        || (isActiveMember(clinicId) && memberDoc(clinicId).data.get('permisoCobros', false) == true);
     }
     function memberRole(clinicId) {
       return memberDoc(clinicId).data.role;
@@ -190,7 +229,7 @@ service cloud.firestore {
     }
 
     match /clinics/{clinicId} {
-      allow read: if isActiveMember(clinicId) || isLinkedPatient(clinicId)
+      allow read: if esMiembroActivo(clinicId) || isLinkedPatient(clinicId)
         || (signedIn() && resource.data.ownerId == request.auth.uid);
       // Campos de acceso sin pagar y de referidos: solo los escribe el servidor (Admin SDK, que ignora estas
       // reglas). Ni al crear la clínica ni al editarla se pueden poner desde el navegador.
@@ -204,13 +243,53 @@ service cloud.firestore {
       // La cortesía (acceso sin pagar) solo la otorga el Panel de administrador (Admin SDK, que
       // ignora estas reglas): ni el dueño ni un admin de la clínica pueden dársela a sí mismos.
       // Lo mismo el año gratis y los referidos: los otorga el servidor (rutas /api/cuenta/*).
-      // `ownerId` tampoco se cambia desde aquí: antes cualquier administrador podía ponerse como dueño.
+      // `ownerId` (el dueño registrado, con control total) solo lo cambia el dueño actual, y solo para pasárselo a
+      // alguien que ya es administrador activo de la misma clínica ("transferir la administración"). El id de la
+      // clínica no cambia: citas, expedientes, documentos y pagos se quedan donde están. Antes cualquier
+      // administrador podía ponerse como dueño.
+      function cambiaElDuenoRegistrado() {
+        return request.resource.data.diff(resource.data).affectedKeys().hasAny(['ownerId']);
+      }
+      function nuevoDuenoEsAdministradorActivo() {
+        let nuevo = clinicId + '_' + request.resource.data.ownerId;
+        return exists(/databases/$(database)/documents/clinicMembers/$(nuevo))
+          && get(/databases/$(database)/documents/clinicMembers/$(nuevo)).data.role == 'admin'
+          && get(/databases/$(database)/documents/clinicMembers/$(nuevo)).data.status == 'active';
+      }
       allow update: if (isClinicAdmin(clinicId)
         || (signedIn() && resource.data.ownerId == request.auth.uid))
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(camposSoloServidor())
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ownerId']);
-      allow delete: if isClinicAdmin(clinicId)
-        || (signedIn() && resource.data.ownerId == request.auth.uid);
+        && (!cambiaElDuenoRegistrado()
+            || (signedIn() && resource.data.ownerId == request.auth.uid && nuevoDuenoEsAdministradorActivo()));
+      // Borrar la clínica entera solo le toca al dueño registrado (nunca a un administrador cualquiera: sin el
+      // documento, el control total del dueño anterior se reactivaría).
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
+    // BITÁCORA DE ACCESOS: quién aprobó, cambió o revocó el acceso de alguien, cuándo y en qué clínica. Solo se
+    // agregan registros (nadie los edita ni los borra) y solo los lee el administrador de esa clínica. El que actúa
+    // y la hora no se pueden inventar: `actorUid` es el de la sesión y `en` es el reloj del servidor.
+    match /clinicAccessLog/{id} {
+      allow read: if isClinicAdmin(resource.data.clinicId);
+      allow create: if signedIn()
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.en == request.time
+        && (isClinicAdmin(request.resource.data.clinicId)
+            // quien acepta una invitación deja constancia de que la aceptó (ya es miembro activo en ese momento)
+            || (isActiveMember(request.resource.data.clinicId)
+                && request.resource.data.accion == 'acepto_invitacion'
+                && request.resource.data.objetivoUid == request.auth.uid));
+      allow update, delete: if false;
+    }
+
+    // CÓDIGO GENERAL DE LA CLÍNICA (y su QR): el id del documento ES el código. Solo identifica la clínica para
+    // iniciar una solicitud (/api/clinicas/solicitar-union, con Admin SDK); nunca da acceso por sí mismo. Un
+    // administrador de esa clínica lo crea, lo ve y lo desactiva; crear solo funciona si el código aún no existe.
+    match /clinicCodigos/{codigo} {
+      allow read: if isClinicAdmin(resource.data.clinicId);
+      allow create: if isClinicAdmin(request.resource.data.clinicId) && request.resource.data.activo == true;
+      allow update: if isClinicAdmin(resource.data.clinicId) && request.resource.data.clinicId == resource.data.clinicId;
+      allow delete: if isClinicAdmin(resource.data.clinicId);
     }
 
     match /clinicMembers/{memberId} {
@@ -238,12 +317,12 @@ service cloud.firestore {
       // decida escribir, así que esto no permite auto-otorgarse admin.
       // Quien se auto-crea la membresía (dueño recién creado o invitado) nunca decide a qué clínica pertenece el
       // documento ni sus límites: `clinicId` debe coincidir con el id, el estado es 'active' y no puede traer
-      // `recursosVisibles` (el límite de calendarios lo pone solo un administrador).
+      // `recursosVisibles` (el límite de calendarios, los casos asignados y los permisos los pone solo un administrador).
       function membresiaPropiaBienFormada(clinicId) {
         return request.resource.data.clinicId == clinicId
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.status == 'active'
-          && !request.resource.data.keys().hasAny(['recursosVisibles']);
+          && !request.resource.data.keys().hasAny(['recursosVisibles', 'casosAsignados', 'permisoClinico', 'permisoCobros']);
       }
       allow create: if isClinicAdmin(memberId.split('_')[0])
         || (signedIn()
@@ -259,10 +338,24 @@ service cloud.firestore {
       // La propia persona solo puede cambiar sus datos de contacto (nombre, WhatsApp, correo): nunca su rol,
       // su estado ni el límite de calendarios (`recursosVisibles`) — antes un colaborador limitado podía
       // quitarse la restricción editando su propio documento.
-      allow update: if isClinicAdmin(memberId.split('_')[0])
+      //
+      // La clínica SIEMPRE conserva un administrador activo: el dueño registrado (`clinics/{id}.ownerId`) es siempre
+      // administrador activo, así que su membresía no se puede quitar, desactivar ni bajar de rol (solo se editan sus
+      // datos de contacto). Para relevarlo hay que transferir antes la administración, como una operación aparte:
+      // después el dueño anterior ya es un administrador más y se puede cambiar o dar de baja.
+      function esDuenoRegistradoDe(clinicId, uid) {
+        return exists(/databases/$(database)/documents/clinics/$(clinicId))
+          && get(/databases/$(database)/documents/clinics/$(clinicId)).data.ownerId == uid;
+      }
+      function sigueComoAdministradorActivo() {
+        return request.resource.data.role == 'admin' && request.resource.data.status == 'active';
+      }
+      allow update: if (isClinicAdmin(memberId.split('_')[0])
+            && (!esDuenoRegistradoDe(memberId.split('_')[0], memberId.split('_')[1]) || sigueComoAdministradorActivo()))
         || (memberId.split('_')[1] == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'whatsapp', 'correo']));
-      allow delete: if isClinicAdmin(memberId.split('_')[0]);
+      allow delete: if isClinicAdmin(memberId.split('_')[0])
+        && !esDuenoRegistradoDe(memberId.split('_')[0], memberId.split('_')[1]);
     }
 
     match /patientClinicLinks/{linkId} {
@@ -299,7 +392,8 @@ service cloud.firestore {
     }
 
     match /users/{ownerId}/pacientes/{patientId} {
-      allow read, create, update: if isActiveMember(ownerId);
+      allow read: if isActiveMember(ownerId) || esEspecialistaDelCaso(ownerId, patientId);
+      allow create, update: if isActiveMember(ownerId);
       allow delete: if puedeBorrar(ownerId);
     }
     match /users/{ownerId}/pacientes/{patientId}/presupuestos/{budgetId} {
@@ -319,17 +413,24 @@ service cloud.firestore {
       allow delete: if puedeBorrar(ownerId);
     }
     match /users/{ownerId}/pacientes/{patientId}/recetas/{recetaId} {
-      allow read: if isActiveMember(ownerId);
-      allow create, update: if isActiveMember(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
+      allow read: if permisoClinicoVigente(ownerId) || esEspecialistaDelCaso(ownerId, patientId);
+      allow create, update: if permisoClinicoVigente(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
       allow delete: if puedeBorrar(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
     }
     // Notas de evolución: el dueño de la cuenta (que el comodín de arriba ya no cubre aquí) y los miembros activos
     // escriben; una nota firmada solo admite aclaraciones y nadie la borra (NOM-004: se conserva el expediente).
     match /users/{ownerId}/pacientes/{patientId}/notasEvolucion/{notaId} {
-      allow read: if isActiveMember(ownerId);
-      allow create: if signedIn() && (request.auth.uid == ownerId || isActiveMember(ownerId))
+      allow read: if permisoClinicoVigente(ownerId) || esEspecialistaDelCaso(ownerId, patientId);
+      // El especialista externo solo escribe notas SUYAS (autoría ligada a su sesión) y solo en los casos que se le
+      // asignaron; nunca edita ni firma la nota de otra persona.
+      allow create: if signedIn() && (request.auth.uid == ownerId || permisoClinicoVigente(ownerId)
+                                      || (esEspecialistaDelCaso(ownerId, patientId)
+                                          && request.resource.data.get('creadoPorUid', '') == request.auth.uid))
         && escrituraClinicaLocalPermitida(ownerId, patientId);
-      allow update: if signedIn() && (request.auth.uid == ownerId || isActiveMember(ownerId))
+      allow update: if signedIn() && (request.auth.uid == ownerId || permisoClinicoVigente(ownerId)
+                                      || (esEspecialistaDelCaso(ownerId, patientId)
+                                          && resource.data.get('creadoPorUid', '') == request.auth.uid
+                                          && request.resource.data.get('creadoPorUid', '') == request.auth.uid))
         && escrituraClinicaLocalPermitida(ownerId, patientId)
         && cambioDeNotaValido(resource.data, request.resource.data);
       allow delete: if signedIn() && (request.auth.uid == ownerId || puedeBorrar(ownerId))
@@ -337,22 +438,25 @@ service cloud.firestore {
         && !notaSellada(resource.data);
     }
     match /users/{ownerId}/pacientes/{patientId}/diagnosticos/{diagnosticoId} {
-      allow read: if isActiveMember(ownerId);
-      allow create, update: if isActiveMember(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
+      allow read: if permisoClinicoVigente(ownerId) || esEspecialistaDelCaso(ownerId, patientId);
+      allow create, update: if permisoClinicoVigente(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
       allow delete: if puedeBorrar(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
     }
     match /users/{ownerId}/pacientes/{patientId}/planTratamiento/{planTratamientoItemId} {
-      allow read: if isActiveMember(ownerId);
-      allow create, update: if isActiveMember(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
+      allow read: if permisoClinicoVigente(ownerId) || esEspecialistaDelCaso(ownerId, patientId);
+      allow create, update: if permisoClinicoVigente(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
       allow delete: if puedeBorrar(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
     }
     match /users/{ownerId}/pacientes/{patientId}/comparativas/{comparativaId} {
-      allow read: if isActiveMember(ownerId);
-      allow create, update: if isActiveMember(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
+      allow read: if permisoClinicoVigente(ownerId);
+      allow create, update: if permisoClinicoVigente(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
       allow delete: if puedeBorrar(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
     }
+    // Cobros: el administrador todo; quien tiene `permisoCobros` (por ejemplo recepción) ve y registra pagos, pero no
+    // los edita ni los borra (corregir un cobro sigue siendo del administrador).
     match /users/{ownerId}/pacientes/{patientId}/pagos/{pagoId} {
-      allow read, write: if isClinicAdmin(ownerId);
+      allow read, create: if puedeCobrar(ownerId);
+      allow update, delete: if isClinicAdmin(ownerId);
     }
     match /users/{ownerId}/pacientes/{patientId}/devoluciones/{devolucionId} {
       allow read, write: if isClinicAdmin(ownerId);
@@ -379,7 +483,10 @@ service cloud.firestore {
     }
     match /users/{ownerId}/config/{configId} {
       allow read: if isActiveMember(ownerId);
-      allow write: if isClinicAdmin(ownerId) || (isActiveMember(ownerId) && configDeResumen(configId));
+      // `finanzas` y `saldosPendientes` son los resúmenes que se actualizan al cobrar: quien tiene permiso de cobros
+      // los actualiza, el resto de la configuración sigue siendo del administrador.
+      allow write: if isClinicAdmin(ownerId) || (isActiveMember(ownerId) && configDeResumen(configId))
+        || (puedeCobrar(ownerId) && configId in ['finanzas', 'saldosPendientes']);
     }
     match /users/{ownerId}/membresiaPlanes/{planId} {
       allow read: if isActiveMember(ownerId);
@@ -402,13 +509,13 @@ service cloud.firestore {
       allow write: if isClinicAdmin(ownerId);
     }
     match /users/{ownerId}/pacientes/{patientId}/historiaClinica/{docId} {
-      allow read: if isActiveMember(ownerId);
-      allow create, update: if isActiveMember(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
+      allow read: if permisoClinicoVigente(ownerId) || esEspecialistaDelCaso(ownerId, patientId);
+      allow create, update: if permisoClinicoVigente(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
       allow delete: if puedeBorrar(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
     }
     match /users/{ownerId}/pacientes/{patientId}/fotos/{docId} {
-      allow read: if isActiveMember(ownerId);
-      allow create, update: if isActiveMember(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
+      allow read: if permisoClinicoVigente(ownerId) || esEspecialistaDelCaso(ownerId, patientId);
+      allow create, update: if permisoClinicoVigente(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
       allow delete: if puedeBorrar(ownerId) && escrituraClinicaLocalPermitida(ownerId, patientId);
     }
     match /users/{ownerId}/medicamentos/{medicamentoId} {
@@ -510,7 +617,8 @@ service cloud.firestore {
     // (users/{ownerId}/pacientes/{patientId}/pagos, arriba) es exactamente
     // quien necesita poder escribir aquí también.
     match /users/{ownerId}/pagosRealizados/{id} {
-      allow read, write: if isClinicAdmin(ownerId);
+      allow read, create: if puedeCobrar(ownerId);
+      allow update, delete: if isClinicAdmin(ownerId);
     }
     match /users/{ownerId}/gastos/{id} {
       allow read, write: if isClinicAdmin(ownerId);

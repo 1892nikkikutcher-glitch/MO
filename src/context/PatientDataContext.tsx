@@ -12,6 +12,7 @@ import {
 import { sedesInicial, type Sede, type SedesConfig } from "@/lib/sedesBloques";
 import { balanceInicial, type BalanceConsultorio } from "@/lib/balanceConsultorio";
 import { toISODate } from "@/lib/agendaHelpers";
+import { generarIdClinica, rutaDatosClinica, usaIdClinicaIndependiente } from "@/lib/clinicaId";
 import { marcarCitaAtendidaPorActividad } from "@/lib/citaAtendidaPorActividad";
 import { detectarDispositivo, dispositivosConfigInicial, type DispositivosConfig, type NombresDeDispositivos } from "@/lib/dispositivo";
 import {
@@ -34,6 +35,7 @@ import {
   getDoc,
   getDocs,
   increment,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -42,8 +44,11 @@ import {
   where,
   writeBatch,
   type Unsubscribe,
+  type WriteBatch,
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
+import { construirRegistroAcceso, type RegistroBitacoraAcceso } from "@/lib/bitacoraAcceso";
+import { generarCodigoUnion } from "@/lib/unionClinica";
 import { confirmarHorarioPuro } from "@/lib/horarioAtencion";
 import {
   horarioInicial,
@@ -228,17 +233,37 @@ function syncFirestoreList<T extends { id: string }>(path: string, prev: T[], ne
 function useFirestoreList<T extends { id: string }>(
   clinicUid: string | null,
   name: string,
-  seed?: T[]
+  seed?: T[],
+  /** Solo para el especialista externo: no puede listar la colección (las reglas solo le abren los casos que se le
+   * asignaron), así que se suscribe a cada documento asignado por separado. `null` = la colección completa. */
+  soloIds?: string[] | null
 ) {
   const [items, setItemsState] = useState<T[]>([]);
   const seeded = useRef(false);
+  const clavesSoloIds = soloIds ? soloIds.join("|") : null;
 
   useEffect(() => {
     if (!clinicUid) {
       setItemsState([]);
       return;
     }
-    const path = `users/${clinicUid}/${name}`;
+    const path = `${rutaDatosClinica(clinicUid)}/${name}`;
+    if (soloIds) {
+      const porId = new Map<string, T>();
+      const desuscribir = soloIds.map((id) =>
+        onSnapshot(
+          doc(db, path, id),
+          (d) => {
+            if (d.exists()) porId.set(id, { ...(d.data() as T), id: d.id });
+            else porId.delete(id);
+            setItemsState([...porId.values()]);
+          },
+          (err) => console.error(`No se pudo leer ${path}/${id}`, err)
+        )
+      );
+      setItemsState([]);
+      return () => desuscribir.forEach((u) => u());
+    }
     seeded.current = false;
     const unsub = onSnapshot(collection(db, path), (snap) => {
       if (snap.empty && seed && seed.length > 0 && !seeded.current) {
@@ -255,11 +280,12 @@ function useFirestoreList<T extends { id: string }>(
     });
     return unsub;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clinicUid, name]);
+  }, [clinicUid, name, clavesSoloIds]);
 
   const setItems = (updater: Updater<T[]>) => {
     if (!clinicUid) return;
-    const path = `users/${clinicUid}/${name}`;
+    const path = `${rutaDatosClinica(clinicUid)}/${name}`;
+    if (soloIds) return; // el especialista no escribe la lista de pacientes: solo sus notas, que van por otra ruta
     setItemsState((prev) => {
       const next = resolveUpdater(updater, prev);
       syncFirestoreList(path, prev, next);
@@ -310,7 +336,7 @@ function useFirestoreDoc<T extends object>(clinicUid: string | null, name: strin
       setEstado("cargando");
       return;
     }
-    const path = `users/${clinicUid}/config`;
+    const path = `${rutaDatosClinica(clinicUid)}/config`;
     seeded.current = false;
     setEstado("cargando");
     const unsub = onSnapshot(
@@ -338,7 +364,7 @@ function useFirestoreDoc<T extends object>(clinicUid: string | null, name: strin
 
   const setValue = (updater: Updater<T>) => {
     if (!clinicUid) return;
-    const path = `users/${clinicUid}/config`;
+    const path = `${rutaDatosClinica(clinicUid)}/config`;
     setValueState((prev) => {
       // `prev` puede ser `defaultValue` si esto se llama antes de que
       // termine de cargar la primera respuesta real de Firestore (mismo
@@ -397,6 +423,24 @@ function camposDeMembresia(m: ClinicMember) {
     // arreglo (incluso vacío se trata como sin restricción) limita la
     // Agenda/citas a esos recursos únicamente.
     misRecursosVisibles: m.recursosVisibles && m.recursosVisibles.length > 0 ? m.recursosVisibles : null,
+    misPermisos: permisosDeMembresia(m),
+  };
+}
+
+/** Lo que el administrador le dio a esta persona además de su rol. Ausente = comportamiento de siempre: lo clínico
+ * se ve y los cobros no. Las reglas de Firestore y Storage aplican lo mismo (aquí solo se ajusta la pantalla). */
+export type MisPermisos = {
+  /** Casos (ids de paciente) que un especialista externo puede ver. `null` para el resto de los roles. */
+  casosAsignados: string[] | null;
+  permisoClinico: boolean;
+  permisoCobros: boolean;
+};
+const PERMISOS_POR_DEFECTO: MisPermisos = { casosAsignados: null, permisoClinico: true, permisoCobros: false };
+function permisosDeMembresia(m: Pick<ClinicMember, "role" | "casosAsignados" | "permisoClinico" | "permisoCobros">): MisPermisos {
+  return {
+    casosAsignados: m.role === "especialista" ? (m.casosAsignados ?? []) : null,
+    permisoClinico: m.permisoClinico !== false,
+    permisoCobros: m.permisoCobros === true,
   };
 }
 
@@ -427,14 +471,43 @@ function guardarClinicaRecordada(authUid: string, clinicId: string) {
  * original: la propia cuenta ES la clínica) — extraído de la resolución
  * inicial para poder llamarse también al declinar una invitación pendiente
  * (ver rechazarInvite) sin duplicar los tres pasos. */
-async function crearClinicaPropia(authUid: string, authEmail: string) {
-  await setDoc(doc(db, "clinics", authUid), {
-    ownerId: authUid,
-    nombre: "",
-    creadoEl: toISODate(new Date()),
-  } satisfies ClinicInfo);
-  await setDoc(doc(db, "clinicMembers", `${authUid}_${authUid}`), {
-    clinicId: authUid,
+/** Creaciones en curso por persona. Con id independiente cada llamada generaría una clínica distinta, y la resolución
+ * de sesión puede correr dos veces seguidas (reintentos, modo estricto de React): sin esto una sola persona terminaba con
+ * dos clínicas vacías. Mientras una creación sigue en vuelo, las demás esperan y comparten su resultado. */
+const creacionesDeClinicaEnCurso = new Map<string, Promise<string>>();
+
+function crearClinicaPropia(authUid: string, authEmail: string): Promise<string> {
+  const enCurso = creacionesDeClinicaEnCurso.get(authUid);
+  if (enCurso) return enCurso;
+  const nueva = crearClinicaPropiaSinGuardia(authUid, authEmail).finally(() => creacionesDeClinicaEnCurso.delete(authUid));
+  creacionesDeClinicaEnCurso.set(authUid, nueva);
+  return nueva;
+}
+
+async function crearClinicaPropiaSinGuardia(authUid: string, authEmail: string): Promise<string> {
+  // Con identificador independiente (ver lib/clinicaId.ts) la clínica nace con un id propio, que no es el uid de quien
+  // la crea. Antes de crear una nueva se busca si esta persona ya es titular de una (por si la consulta de membresías
+  // falló o quedó vacía a medias): así un reintento nunca deja clínicas duplicadas.
+  let clinicId = authUid;
+  let yaExistia = false;
+  if (usaIdClinicaIndependiente()) {
+    const propias = await getDocs(query(collection(db, "clinics"), where("ownerId", "==", authUid), limit(1)));
+    if (!propias.empty) {
+      clinicId = propias.docs[0].id;
+      yaExistia = true;
+    } else {
+      clinicId = generarIdClinica();
+    }
+  }
+  if (!yaExistia) {
+    await setDoc(doc(db, "clinics", clinicId), {
+      ownerId: authUid,
+      nombre: "",
+      creadoEl: toISODate(new Date()),
+    } satisfies ClinicInfo);
+  }
+  await setDoc(doc(db, "clinicMembers", `${clinicId}_${authUid}`), {
+    clinicId,
     uid: authUid,
     nombre: "",
     correo: authEmail,
@@ -448,12 +521,13 @@ async function crearClinicaPropia(authUid: string, authEmail: string) {
   const batchCatalogo = writeBatch(db);
   catalogoRecomendado.forEach((plantilla) => {
     const id = idDesdeCodigo(plantilla.codigo);
-    batchCatalogo.set(doc(db, `users/${authUid}/procedimientos`, id), {
+    batchCatalogo.set(doc(db, `${rutaDatosClinica(clinicId)}/procedimientos`, id), {
       id,
       ...crearProcedimientoDesdeTemplate(plantilla, ahora),
     } satisfies Procedimiento);
   });
   await batchCatalogo.commit();
+  return clinicId;
 }
 
 /**
@@ -476,6 +550,7 @@ function useClinicResolution(authUid: string, authEmail: string) {
   const [clinicUid, setClinicUid] = useState<string | null>(null);
   const [rol, setRol] = useState<RolClinica | null>(null);
   const [misRecursosVisibles, setMisRecursosVisibles] = useState<string[] | null>(null);
+  const [misPermisos, setMisPermisos] = useState<MisPermisos>(PERMISOS_POR_DEFECTO);
   const [pendingInvite, setPendingInvite] = useState<ClinicInvite | null>(null);
   const [resolved, setResolved] = useState(false);
   const [membresiasDisponibles, setMembresiasDisponibles] = useState<MembresiaConClinica[]>([]);
@@ -515,9 +590,9 @@ function useClinicResolution(authUid: string, authEmail: string) {
 
       if (membresias.length === 0 && !invitePendiente) {
         try {
-          await crearClinicaPropia(authUid, authEmail);
+          const clinicIdNueva = await crearClinicaPropia(authUid, authEmail);
           membresias = [
-            { clinicId: authUid, uid: authUid, nombre: "", correo: authEmail, role: "admin", status: "active" },
+            { clinicId: clinicIdNueva, uid: authUid, nombre: "", correo: authEmail, role: "admin", status: "active" },
           ];
         } catch (err) {
           console.error("No se pudo crear la clínica del usuario", err);
@@ -546,6 +621,7 @@ function useClinicResolution(authUid: string, authEmail: string) {
         setClinicUid(campos.clinicUid);
         setRol(campos.rol);
         setMisRecursosVisibles(campos.misRecursosVisibles);
+        setMisPermisos(campos.misPermisos);
         guardarClinicaRecordada(authUid, campos.clinicUid);
       } else if (membresiasConNombre.length > 1) {
         const recordada = leerClinicaRecordada(authUid);
@@ -555,6 +631,7 @@ function useClinicResolution(authUid: string, authEmail: string) {
           setClinicUid(campos.clinicUid);
           setRol(campos.rol);
           setMisRecursosVisibles(campos.misRecursosVisibles);
+          setMisPermisos(campos.misPermisos);
         }
         // Si no hay ninguna recordada válida, clinicUid se queda null —
         // necesitaSeleccion (derivado, abajo) muestra el picker.
@@ -582,6 +659,7 @@ function useClinicResolution(authUid: string, authEmail: string) {
     setClinicUid(campos.clinicUid);
     setRol(campos.rol);
     setMisRecursosVisibles(campos.misRecursosVisibles);
+    setMisPermisos(campos.misPermisos);
     guardarClinicaRecordada(authUid, clinicId);
   };
 
@@ -598,6 +676,20 @@ function useClinicResolution(authUid: string, authEmail: string) {
       status: "active",
     };
     await setDoc(doc(db, "clinicMembers", memberId), nuevaMembresia satisfies ClinicMember);
+    // Constancia de que esta persona aceptó la invitación (la invitó un administrador; las reglas piden que ya sea miembro).
+    void setDoc(doc(collection(db, "clinicAccessLog")), {
+      ...construirRegistroAcceso({
+        clinicId: pendingInvite.clinicId,
+        accion: "acepto_invitacion",
+        actorUid: authUid,
+        actorCorreo: authEmail,
+        objetivoUid: authUid,
+        objetivoNombre: pendingInvite.nombre,
+        objetivoCorreo: pendingInvite.email,
+        rolNuevo: pendingInvite.role,
+      }),
+      en: serverTimestamp(),
+    }).catch((err) => console.error("No se pudo registrar la aceptación en la bitácora", err));
     // Todo colaborador que se une queda también dado de alta como recurso
     // (médico) en la Agenda, para que "el personal" y "los recursos de la
     // agenda" sean siempre la misma lista — el uid como id hace esto
@@ -624,6 +716,7 @@ function useClinicResolution(authUid: string, authEmail: string) {
     setClinicUid(nuevaMembresia.clinicId);
     setRol(nuevaMembresia.role);
     setMisRecursosVisibles(null);
+    setMisPermisos(permisosDeMembresia(nuevaMembresia));
     guardarClinicaRecordada(authUid, nuevaMembresia.clinicId);
     setPendingInvite(null);
   };
@@ -637,9 +730,9 @@ function useClinicResolution(authUid: string, authEmail: string) {
     if (membresiasDisponibles.length === 0) {
       setResolved(false);
       try {
-        await crearClinicaPropia(authUid, authEmail);
+        const clinicIdNueva = await crearClinicaPropia(authUid, authEmail);
         const propia: ClinicMember = {
-          clinicId: authUid,
+          clinicId: clinicIdNueva,
           uid: authUid,
           nombre: "",
           correo: authEmail,
@@ -651,6 +744,7 @@ function useClinicResolution(authUid: string, authEmail: string) {
         setClinicUid(propia.clinicId);
         setRol(propia.role);
         setMisRecursosVisibles(null);
+        setMisPermisos(PERMISOS_POR_DEFECTO);
         guardarClinicaRecordada(authUid, propia.clinicId);
       } catch (err) {
         console.error("No se pudo crear la clínica del usuario", err);
@@ -660,10 +754,28 @@ function useClinicResolution(authUid: string, authEmail: string) {
     }
   };
 
+  // Los permisos y los casos asignados se actualizan en vivo: si el administrador le asigna o le quita un caso (o un
+  // permiso) a esta persona, la pantalla se ajusta sin volver a iniciar sesión. Las reglas ya lo aplican en cada
+  // petición; esto solo evita que la pantalla se quede con lo anterior.
+  useEffect(() => {
+    if (!clinicUid || !authUid) return;
+    return onSnapshot(
+      doc(db, "clinicMembers", `${clinicUid}_${authUid}`),
+      (d) => {
+        if (!d.exists()) return;
+        const m = d.data() as ClinicMember;
+        if (m.status !== "active") return;
+        setMisPermisos(permisosDeMembresia(m));
+      },
+      () => {}
+    );
+  }, [clinicUid, authUid]);
+
   return {
     clinicUid,
     rol,
     misRecursosVisibles,
+    misPermisos,
     resolved,
     pendingInvite,
     aceptarInvite,
@@ -1079,6 +1191,17 @@ type PatientDataContextValue = {
   misRecursosVisibles: string[] | null;
   actualizarRecursosVisiblesColaborador: (memberId: string, recursoIds: string[] | null) => Promise<void>;
   puedeVerFinanzas: boolean;
+  /** Ver y registrar cobros: el administrador siempre; recepción u otro rol solo si el administrador le dio el permiso
+   * de cobros. Corregir o borrar un cobro sigue siendo del administrador. */
+  puedeCobrar: boolean;
+  /** `false` si el administrador le quitó lo clínico (historia, diagnóstico, plan, notas, recetas, fotos). */
+  permisoClinico: boolean;
+  /** Casos que puede ver un especialista externo; `null` para el resto de los roles. */
+  misCasosAsignados: string[] | null;
+  /** Solo un administrador. Reemplaza los casos asignados a un especialista externo (queda en la bitácora). */
+  asignarCasosColaborador: (memberId: string, casos: string[]) => Promise<void>;
+  /** Solo un administrador. Da o quita el permiso de cobros y/o de lo clínico a una persona del equipo. */
+  actualizarPermisosColaborador: (memberId: string, cambios: { permisoCobros?: boolean; permisoClinico?: boolean }) => Promise<void>;
   /** false para el Cirujano dentista: no elimina pacientes, citas, presupuestos, notas ni fotos. */
   puedeEliminar: boolean;
   clinicInfo: ClinicInfo | null;
@@ -1092,6 +1215,23 @@ type PatientDataContextValue = {
   membresiasDisponibles: MembresiaConClinica[];
   seleccionarClinica: (clinicId: string) => void;
   colaboradoresActivos: ClinicMember[];
+  /** Integrantes cuyo acceso se desactivó: ya no entran, pero su registro y su historial se conservan. */
+  colaboradoresInactivos: ClinicMember[];
+  /** Personas que pidieron unirse con el código de la clínica y esperan aprobación. */
+  solicitudesUnion: ClinicMember[];
+  /** Bitácora de accesos de esta clínica (solo la ve un administrador), lo más reciente primero. */
+  bitacoraAcceso: RegistroBitacoraAcceso[];
+  /** ¿Esta sesión es el dueño registrado de la clínica? (puede transferir la administración) */
+  esDuenoRegistrado: boolean;
+  /** Código general vigente de la clínica (null si no hay). Solo lo ve un administrador. */
+  codigoUnion: string | null;
+  generarCodigoUnionClinica: () => Promise<string>;
+  desactivarCodigoUnionClinica: () => Promise<void>;
+  desactivarColaborador: (memberId: string) => Promise<void>;
+  reactivarColaborador: (memberId: string) => Promise<void>;
+  aprobarSolicitudUnion: (memberId: string, rol: RolClinica) => Promise<void>;
+  rechazarSolicitudUnion: (memberId: string) => Promise<void>;
+  transferirAdministracion: (nuevoUid: string) => Promise<void>;
   invitacionesPendientes: ClinicInvite[];
   invitarColaborador: (data: { nombre: string; correo: string; whatsapp: string; rol: RolClinica }) => Promise<void>;
   eliminarInvitacion: (inviteId: string) => Promise<void>;
@@ -1127,6 +1267,7 @@ export function PatientDataProvider({
     clinicUid,
     rol,
     misRecursosVisibles,
+    misPermisos,
     resolved,
     pendingInvite,
     aceptarInvite,
@@ -1142,7 +1283,7 @@ export function PatientDataProvider({
   }, [rol]);
   const [clinicInfo, setClinicInfo] = useClinicInfo(clinicUid);
 
-  const [patients, setPatients] = useFirestoreList<Patient>(clinicUid, "pacientes");
+  const [patients, setPatients] = useFirestoreList<Patient>(clinicUid, "pacientes", undefined, misPermisos.casosAsignados);
   const [recursos, setRecursos] = useFirestoreList<Recurso>(clinicUid, "recursos");
   const [citas, setCitas] = useFirestoreList<CitaAgenda>(clinicUid, "citas");
   const [gastos, setGastos] = useFirestoreList<Gasto>(clinicUid, "gastos");
@@ -1364,7 +1505,7 @@ export function PatientDataProvider({
     const porPaciente: Record<string, Receta[]> = {};
     await Promise.all(
       idsPacientes.map(async (pid) => {
-        const snap = await getDocs(collection(db, `users/${clinicUid}/pacientes/${pid}/recetas`));
+        const snap = await getDocs(collection(db, `${rutaDatosClinica(clinicUid)}/pacientes/${pid}/recetas`));
         porPaciente[pid] = snap.docs.map((d) => ({ ...(d.data() as Receta), id: d.id }));
       })
     );
@@ -1373,7 +1514,7 @@ export function PatientDataProvider({
     for (let i = 0; i < plan.cambios.length; i += 400) {
       const lote = writeBatch(db);
       for (const c of plan.cambios.slice(i, i + 400)) {
-        lote.update(doc(db, `users/${clinicUid}/pacientes/${c.patientId}/recetas`, c.recetaId), { folio: c.folioNuevo });
+        lote.update(doc(db, `${rutaDatosClinica(clinicUid)}/pacientes/${c.patientId}/recetas`, c.recetaId), { folio: c.folioNuevo });
       }
       await lote.commit();
     }
@@ -1383,7 +1524,7 @@ export function PatientDataProvider({
   };
   const cambiarMedicoReceta = async (entrada: { id: string; patientId: string; folio: string }, medicoNuevo: string) => {
     if (!clinicUid) throw new Error("No hay una clínica activa.");
-    const ruta = `users/${clinicUid}/pacientes/${entrada.patientId}/recetas`;
+    const ruta = `${rutaDatosClinica(clinicUid)}/pacientes/${entrada.patientId}/recetas`;
     // Directo de Firestore: el estado en memoria solo trae las recetas de los pacientes ya abiertos.
     const snap = await getDocs(collection(db, ruta));
     const recetas = snap.docs.map((d) => ({ ...(d.data() as Receta), id: d.id }));
@@ -1496,7 +1637,12 @@ export function PatientDataProvider({
     return () => window.removeEventListener("beforeunload", handler);
   }, [cambiosSinGuardar]);
 
-  const [colaboradoresActivos, setColaboradoresActivos] = useState<ClinicMember[]>([]);
+  const [miembrosDeLaClinica, setMiembrosDeLaClinica] = useState<ClinicMember[]>([]);
+  const [bitacoraAcceso, setBitacoraAcceso] = useState<RegistroBitacoraAcceso[]>([]);
+  const [codigoUnion, setCodigoUnion] = useState<string | null>(null);
+  const colaboradoresActivos = miembrosDeLaClinica.filter((m) => m.status === "active");
+  const colaboradoresInactivos = miembrosDeLaClinica.filter((m) => m.status === "inactivo");
+  const solicitudesUnion = miembrosDeLaClinica.filter((m) => m.status === "pendiente");
   const [invitacionesPendientes, setInvitacionesPendientes] = useState<ClinicInvite[]>([]);
 
   useEffect(() => {
@@ -1508,13 +1654,33 @@ export function PatientDataProvider({
 
   useEffect(() => {
     if (!clinicUid || rol !== "admin") {
-      setColaboradoresActivos([]);
+      setMiembrosDeLaClinica([]);
       setInvitacionesPendientes([]);
+      setBitacoraAcceso([]);
+      setCodigoUnion(null);
       return;
     }
+    const unsubCodigo = onSnapshot(
+      query(collection(db, "clinicCodigos"), where("clinicId", "==", clinicUid), where("activo", "==", true)),
+      (snap) => setCodigoUnion(snap.docs[0]?.id ?? null),
+      (err) => console.error("No se pudo leer el código de la clínica", err)
+    );
     const unsubMembers = onSnapshot(
       query(collection(db, "clinicMembers"), where("clinicId", "==", clinicUid)),
-      (snap) => setColaboradoresActivos(snap.docs.map((d) => d.data() as ClinicMember))
+      (snap) => setMiembrosDeLaClinica(snap.docs.map((d) => d.data() as ClinicMember))
+    );
+    // Sin orderBy a propósito (pediría un índice compuesto): se ordena aquí, lo más reciente primero.
+    const unsubBitacora = onSnapshot(
+      query(collection(db, "clinicAccessLog"), where("clinicId", "==", clinicUid)),
+      (snap) => {
+        const filas = snap.docs.map((d) => ({ ...(d.data() as RegistroBitacoraAcceso), id: d.id }));
+        const hora = (r: RegistroBitacoraAcceso) => {
+          const en = r.en as { toMillis?: () => number } | null | undefined;
+          return en?.toMillis ? en.toMillis() : Number.MAX_SAFE_INTEGER; // sin hora = escritura local recién hecha
+        };
+        setBitacoraAcceso(filas.sort((a, b) => hora(b) - hora(a)).slice(0, 200));
+      },
+      (err) => console.error("No se pudo leer la bitácora de accesos", err)
     );
     const unsubInvites = onSnapshot(
       query(
@@ -1527,6 +1693,8 @@ export function PatientDataProvider({
     return () => {
       unsubMembers();
       unsubInvites();
+      unsubBitacora();
+      unsubCodigo();
     };
   }, [clinicUid, rol]);
 
@@ -1543,7 +1711,7 @@ export function PatientDataProvider({
     const key = `notasEvolucion:${patientId}`;
     if (subs.current[key]) return;
     setEstadoCargaNotasPorPacienteState((prev) => ({ ...prev, [patientId]: "cargando" }));
-    const path = `users/${clinicUid}/pacientes/${patientId}/notasEvolucion`;
+    const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/notasEvolucion`;
     subs.current[key] = onSnapshot(
       collection(db, path),
       (snap) => {
@@ -1567,7 +1735,7 @@ export function PatientDataProvider({
     if (!clinicUid) return;
     const presupuestosKey = `presupuestos:${patientId}`;
     if (!subs.current[presupuestosKey]) {
-      const path = `users/${clinicUid}/pacientes/${patientId}/presupuestos`;
+      const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/presupuestos`;
       subs.current[presupuestosKey] = onSnapshot(collection(db, path), (snap) => {
         const next = snap.docs.map((d) => ({ ...(d.data() as SavedBudget), id: d.id }));
         setPresupuestosPorPacienteState((prev) => ({ ...prev, [patientId]: next }));
@@ -1575,7 +1743,7 @@ export function PatientDataProvider({
     }
     const pagosKey = `pagos:${patientId}`;
     if (!subs.current[pagosKey]) {
-      const path = `users/${clinicUid}/pacientes/${patientId}/pagos`;
+      const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/pagos`;
       subs.current[pagosKey] = onSnapshot(collection(db, path), (snap) => {
         const next = snap.docs.map((d) => ({ ...(d.data() as Pago), id: d.id }));
         setPagosPorPacienteState((prev) => ({ ...prev, [patientId]: next }));
@@ -1583,7 +1751,7 @@ export function PatientDataProvider({
     }
     const recetasKey = `recetas:${patientId}`;
     if (!subs.current[recetasKey]) {
-      const path = `users/${clinicUid}/pacientes/${patientId}/recetas`;
+      const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/recetas`;
       subs.current[recetasKey] = onSnapshot(collection(db, path), (snap) => {
         const next = snap.docs.map((d) => ({ ...(d.data() as Receta), id: d.id }));
         setRecetasPorPacienteState((prev) => ({ ...prev, [patientId]: next }));
@@ -1591,7 +1759,7 @@ export function PatientDataProvider({
     }
     const diagnosticosKey = `diagnosticos:${patientId}`;
     if (!subs.current[diagnosticosKey]) {
-      const path = `users/${clinicUid}/pacientes/${patientId}/diagnosticos`;
+      const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/diagnosticos`;
       subs.current[diagnosticosKey] = onSnapshot(collection(db, path), (snap) => {
         const next = snap.docs.map((d) => ({ ...(d.data() as DiagnosticoPaciente), id: d.id }));
         setDiagnosticosPorPacienteState((prev) => ({ ...prev, [patientId]: next }));
@@ -1599,7 +1767,7 @@ export function PatientDataProvider({
     }
     const planTratamientoKey = `planTratamiento:${patientId}`;
     if (!subs.current[planTratamientoKey]) {
-      const path = `users/${clinicUid}/pacientes/${patientId}/planTratamiento`;
+      const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/planTratamiento`;
       subs.current[planTratamientoKey] = onSnapshot(collection(db, path), (snap) => {
         const next = snap.docs.map((d) => ({ ...(d.data() as PlanTratamientoItem), id: d.id }));
         setPlanTratamientoPorPacienteState((prev) => ({ ...prev, [patientId]: next }));
@@ -1607,7 +1775,7 @@ export function PatientDataProvider({
     }
     const devolucionesKey = `devoluciones:${patientId}`;
     if (!subs.current[devolucionesKey]) {
-      const path = `users/${clinicUid}/pacientes/${patientId}/devoluciones`;
+      const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/devoluciones`;
       subs.current[devolucionesKey] = onSnapshot(collection(db, path), (snap) => {
         const next = snap.docs.map((d) => ({ ...(d.data() as DevolucionPago), id: d.id }));
         setDevolucionesPorPacienteState((prev) => ({ ...prev, [patientId]: next }));
@@ -1615,7 +1783,7 @@ export function PatientDataProvider({
     }
     const comparativasKey = `comparativas:${patientId}`;
     if (!subs.current[comparativasKey]) {
-      const path = `users/${clinicUid}/pacientes/${patientId}/comparativas`;
+      const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/comparativas`;
       subs.current[comparativasKey] = onSnapshot(collection(db, path), (snap) => {
         const next = snap.docs.map((d) => ({ ...(d.data() as ComparativaRehabilitacion), id: d.id }));
         setComparativasPorPacienteState((prev) => ({ ...prev, [patientId]: next }));
@@ -1623,7 +1791,7 @@ export function PatientDataProvider({
     }
     const laboratoriosKey = `laboratorios:${patientId}`;
     if (!subs.current[laboratoriosKey]) {
-      const path = `users/${clinicUid}/pacientes/${patientId}/laboratorios`;
+      const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/laboratorios`;
       subs.current[laboratoriosKey] = onSnapshot(collection(db, path), (snap) => {
         const next = snap.docs.map((d) => ({ ...(d.data() as SolicitudLaboratorio), id: d.id }));
         setLaboratoriosPorPacienteState((prev) => ({ ...prev, [patientId]: next }));
@@ -1631,7 +1799,7 @@ export function PatientDataProvider({
     }
     const membresiasKey = `membresias:${patientId}`;
     if (!subs.current[membresiasKey]) {
-      const path = `users/${clinicUid}/pacientes/${patientId}/membresias`;
+      const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/membresias`;
       subs.current[membresiasKey] = onSnapshot(collection(db, path), (snap) => {
         const next = snap.docs.map((d) => ({ ...(d.data() as PatientMembership), id: d.id }));
         setMembresiasPorPacienteState((prev) => ({ ...prev, [patientId]: next }));
@@ -1640,7 +1808,7 @@ export function PatientDataProvider({
     asegurarSuscripcionNotasPaciente(patientId);
     const historiaKey = `historiaClinica:${patientId}`;
     if (!subs.current[historiaKey]) {
-      const path = `users/${clinicUid}/pacientes/${patientId}/historiaClinica`;
+      const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/historiaClinica`;
       subs.current[historiaKey] = onSnapshot(doc(db, path, "respuestas"), (snap) => {
         const next = snap.exists() ? (snap.data() as RespuestasHistoriaClinica) : respuestasVacias;
         setHistoriaClinicaPorPacienteState((prev) => ({ ...prev, [patientId]: next }));
@@ -1648,7 +1816,7 @@ export function PatientDataProvider({
     }
     const fotosKey = `fotos:${patientId}`;
     if (!subs.current[fotosKey]) {
-      const path = `users/${clinicUid}/pacientes/${patientId}/fotos`;
+      const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/fotos`;
       subs.current[fotosKey] = onSnapshot(doc(db, path, "datos"), (snap) => {
         const next = snap.exists() ? (snap.data() as FotosPaciente) : fotosVacias;
         setFotosPorPacienteState((prev) => ({ ...prev, [patientId]: next }));
@@ -1683,7 +1851,7 @@ export function PatientDataProvider({
     onProgreso?: (hechos: number, total: number) => void
   ) => {
     if (!clinicUid) return;
-    const path = `users/${clinicUid}/pacientes`;
+    const path = `${rutaDatosClinica(clinicUid)}/pacientes`;
     const tamañoLote = 450;
     let hechos = 0;
     for (let i = 0; i < nuevos.length; i += tamañoLote) {
@@ -1705,7 +1873,7 @@ export function PatientDataProvider({
    * sola vía el listener ya activo, igual que `importarPacientes`. */
   const importarCatalogoProcedimientos = async (nuevos: Procedimiento[]) => {
     if (!clinicUid || nuevos.length === 0) return;
-    const path = `users/${clinicUid}/procedimientos`;
+    const path = `${rutaDatosClinica(clinicUid)}/procedimientos`;
     const batch = writeBatch(db);
     nuevos.forEach((data) => {
       batch.set(doc(db, path, data.id), data);
@@ -1717,7 +1885,7 @@ export function PatientDataProvider({
    * solo cambia el precio al paciente (nada más se toca). Se escribe en bloques por el límite de Firestore. */
   const importarListaPrecios = async (nuevos: Procedimiento[], cambiosPrecio: { id: string; costoPaciente: number }[]) => {
     if (!clinicUid || (nuevos.length === 0 && cambiosPrecio.length === 0)) return;
-    const path = `users/${clinicUid}/procedimientos`;
+    const path = `${rutaDatosClinica(clinicUid)}/procedimientos`;
     const ahoraIso = new Date().toISOString();
     const operaciones: ((batch: ReturnType<typeof writeBatch>) => void)[] = [
       ...nuevos.map((data) => (batch: ReturnType<typeof writeBatch>) => batch.set(doc(db, path, data.id), data)),
@@ -1735,7 +1903,7 @@ export function PatientDataProvider({
 
   const aplicarAjustePrecios: PatientDataContextValue["aplicarAjustePrecios"] = async (cambios, registro) => {
     if (!clinicUid) return;
-    const path = `users/${clinicUid}/procedimientos`;
+    const path = `${rutaDatosClinica(clinicUid)}/procedimientos`;
     const ahoraIso = new Date().toISOString();
     const tamañoLote = 450;
     for (let i = 0; i < cambios.length; i += tamañoLote) {
@@ -1743,7 +1911,7 @@ export function PatientDataProvider({
       cambios.slice(i, i + tamañoLote).forEach((c) => batch.update(doc(db, path, c.id), { ...c.campos, actualizadoEl: ahoraIso }));
       await batch.commit();
     }
-    const refRegistro = doc(db, `users/${clinicUid}/config/ajustePrecios`);
+    const refRegistro = doc(db, `${rutaDatosClinica(clinicUid)}/config/ajustePrecios`);
     if (registro === null) await deleteDoc(refRegistro);
     else if (registro) await setDoc(refRegistro, registro);
   };
@@ -1751,7 +1919,7 @@ export function PatientDataProvider({
   const leerUltimoAjustePrecios = async (): Promise<RegistroAjustePrecios | null> => {
     if (!clinicUid) return null;
     try {
-      const snap = await getDoc(doc(db, `users/${clinicUid}/config/ajustePrecios`));
+      const snap = await getDoc(doc(db, `${rutaDatosClinica(clinicUid)}/config/ajustePrecios`));
       return snap.exists() ? (snap.data() as RegistroAjustePrecios) : null;
     } catch {
       return null;
@@ -1761,7 +1929,7 @@ export function PatientDataProvider({
   const leerConfigAjustePrecios = async (): Promise<ConfigAjustePrecios> => {
     if (!clinicUid) return {};
     try {
-      const snap = await getDoc(doc(db, `users/${clinicUid}/config/ajustePreciosConfig`));
+      const snap = await getDoc(doc(db, `${rutaDatosClinica(clinicUid)}/config/ajustePreciosConfig`));
       if (!snap.exists()) return {};
       const d = snap.data() as ConfigAjustePrecios;
       const pct = Number(d.porcentajeAnual);
@@ -1778,14 +1946,14 @@ export function PatientDataProvider({
 
   const guardarConfigAjustePrecios = async (cambios: Partial<ConfigAjustePrecios>) => {
     if (!clinicUid) return;
-    await setDoc(doc(db, `users/${clinicUid}/config/ajustePreciosConfig`), cambios, { merge: true });
+    await setDoc(doc(db, `${rutaDatosClinica(clinicUid)}/config/ajustePreciosConfig`), cambios, { merge: true });
   };
 
   /** Ramas del catálogo que la clínica creó (por ejemplo «Prevención»); se guardan aparte para que existan aunque estén vacías. */
   const leerRamasPropias = async (): Promise<string[]> => {
     if (!clinicUid) return [];
     try {
-      const snap = await getDoc(doc(db, `users/${clinicUid}/config/ramasCatalogo`));
+      const snap = await getDoc(doc(db, `${rutaDatosClinica(clinicUid)}/config/ramasCatalogo`));
       const lista = snap.exists() ? (snap.data() as { propias?: unknown }).propias : [];
       return Array.isArray(lista) ? lista.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
     } catch {
@@ -1795,7 +1963,7 @@ export function PatientDataProvider({
 
   const guardarRamasPropias = async (propias: string[]) => {
     if (!clinicUid) return;
-    await setDoc(doc(db, `users/${clinicUid}/config/ramasCatalogo`), { propias });
+    await setDoc(doc(db, `${rutaDatosClinica(clinicUid)}/config/ramasCatalogo`), { propias });
   };
 
   const irAExpediente =(patientId: string, tab?: string, citaId?: string) => {
@@ -2120,7 +2288,7 @@ export function PatientDataProvider({
     // Todo presupuesto NUEVO queda marcado con quién lo creó y cuándo (antes no
     // se guardaba y era imposible saber qué colaborador lo capturó).
     const next = estamparNuevos(prevArr, resolveUpdater(updater, prevArr), { uid, email: userEmail, dispositivo: dispositivoActual.current }, new Date().toISOString());
-    syncFirestoreList(`users/${clinicUid}/pacientes/${patientId}/presupuestos`, prevArr, next);
+    syncFirestoreList(`${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/presupuestos`, prevArr, next);
     registrarDeltaPresupuestos(prevArr, next);
     registrarPresupuestosPendientesDetalle(patientId, prevArr, next);
     registrarPresupuestosCreadosDetalle(patientId, prevArr, next);
@@ -2168,7 +2336,7 @@ export function PatientDataProvider({
       // vacío), así que un .catch() solo no la atrapa. Y lo que viene
       // después de esta función —estadísticas, saldo pendiente, cashback y
       // la lista en pantalla— se quedaba sin correr.
-      setDoc(doc(db, `users/${clinicUid}/config/finanzas`), aIncrementos(deltas, increment), {
+      setDoc(doc(db, `${rutaDatosClinica(clinicUid)}/config/finanzas`), aIncrementos(deltas, increment), {
         merge: true,
       }).catch(fallo);
     } catch (err) {
@@ -2195,7 +2363,7 @@ export function PatientDataProvider({
     // Un pago NUNCA crea presupuestos por su cuenta. Si cobra un servicio nuevo, quien cobra lo registra de forma
     // explícita (ver AgregarPagoDialog → crearServicioRealizado) y el pago ya viene ligado a ese servicio.
     const next = resolveUpdater(updater, prevArr);
-    syncFirestoreList(`users/${clinicUid}/pacientes/${patientId}/pagos`, prevArr, next);
+    syncFirestoreList(`${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/pagos`, prevArr, next);
     registrarDeltaFinanzas(prevArr, next);
     // Un pago nuevo de hoy acredita la atención: la cita de hoy del paciente pasa sola a "Atendida".
     const idsPrevios = new Set(prevArr.map((p) => p.id));
@@ -2250,7 +2418,7 @@ export function PatientDataProvider({
     if (!clinicUid) return;
     const prevArr = recetasPorPaciente[patientId] ?? [];
     const next = resolveUpdater(updater, prevArr);
-    syncFirestoreList(`users/${clinicUid}/pacientes/${patientId}/recetas`, prevArr, next);
+    syncFirestoreList(`${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/recetas`, prevArr, next);
     registrarLogRecetas(patientId, prevArr, next);
     setRecetasPorPacienteState((prev) => ({ ...prev, [patientId]: next }));
   };
@@ -2259,7 +2427,7 @@ export function PatientDataProvider({
     if (!clinicUid) return;
     const prevArr = diagnosticosPorPaciente[patientId] ?? [];
     const next = resolveUpdater(updater, prevArr);
-    syncFirestoreList(`users/${clinicUid}/pacientes/${patientId}/diagnosticos`, prevArr, next);
+    syncFirestoreList(`${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/diagnosticos`, prevArr, next);
     setDiagnosticosPorPacienteState((prev) => ({ ...prev, [patientId]: next }));
   };
 
@@ -2267,7 +2435,7 @@ export function PatientDataProvider({
     if (!clinicUid) return;
     const prevArr = planTratamientoPorPaciente[patientId] ?? [];
     const next = resolveUpdater(updater, prevArr);
-    syncFirestoreList(`users/${clinicUid}/pacientes/${patientId}/planTratamiento`, prevArr, next);
+    syncFirestoreList(`${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/planTratamiento`, prevArr, next);
     setPlanTratamientoPorPacienteState((prev) => ({ ...prev, [patientId]: next }));
   };
 
@@ -2283,7 +2451,7 @@ export function PatientDataProvider({
     vinculo: PresupuestoVinculado
   ) => {
     if (!clinicUid) return;
-    const ref = doc(db, `users/${clinicUid}/pacientes/${patientId}/planTratamiento/${planTratamientoItemId}`);
+    const ref = doc(db, `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/planTratamiento/${planTratamientoItemId}`);
     await updateDoc(ref, { presupuestosVinculados: arrayUnion(vinculo) });
   };
 
@@ -2310,7 +2478,7 @@ export function PatientDataProvider({
     const lista = patients.filter((p) => !p.fusionadoEnId);
     const entradas: EntradaRecalculo[] = [];
     let hechos = 0;
-    const base = `users/${clinicUid}/pacientes`;
+    const base = `${rutaDatosClinica(clinicUid)}/pacientes`;
     const leer = async <T,>(ruta: string) =>
       (await getDocs(collection(db, ruta))).docs.map((d) => ({ ...(d.data() as T), id: d.id }));
     const concurrencia = 8;
@@ -2332,7 +2500,7 @@ export function PatientDataProvider({
     }
     const { porPaciente, sinLigar, revision } = calcularSaldosGlobales(entradas, new Date().toISOString());
     // Sin merge: reemplaza el documento completo (también quita lo obsoleto).
-    await setDoc(doc(db, `users/${clinicUid}/config/saldosPendientes`), { porPaciente });
+    await setDoc(doc(db, `${rutaDatosClinica(clinicUid)}/config/saldosPendientes`), { porPaciente });
     // Saldos "falsos": con los mismos datos ya leídos, se detectan los
     // presupuestos de citas que nunca se atendieron y los duplicados.
     const citasPorId = new Map<string, CitaMinima>(citas.map((c) => [c.id, c]));
@@ -2370,7 +2538,7 @@ export function PatientDataProvider({
     }
     const ahora = new Date();
     const construida = construirEntradaPapelera({
-      ruta: `users/${clinicUid}/pacientes`,
+      ruta: `${rutaDatosClinica(clinicUid)}/pacientes`,
       item: { ...paciente } as unknown as { id: string } & Record<string, unknown>,
       usuario: { uid: auth.currentUser?.uid ?? "", email: userEmail },
       ahora,
@@ -2378,7 +2546,7 @@ export function PatientDataProvider({
     if (!construida) return { ok: false, mensaje: "No se pudo preparar la copia para la Papelera." };
     try {
       // Primero la copia en la Papelera: sin ella no se oculta nada (nunca se pierde un expediente por un fallo a medias).
-      await setDoc(doc(db, `users/${clinicUid}/papelera`, construida.id), construida.entrada);
+      await setDoc(doc(db, `${rutaDatosClinica(clinicUid)}/papelera`, construida.id), construida.entrada);
     } catch (err) {
       console.error("No se pudo guardar el expediente en la Papelera", err);
       return { ok: false, mensaje: "No se pudo guardar la copia en la Papelera, así que el expediente no se eliminó. Revisa tu conexión o avisa al administrador." };
@@ -2401,7 +2569,7 @@ export function PatientDataProvider({
     const item = { ...entrada.datos, id: entrada.docId };
     const refItem = doc(db, entrada.rutaOrigen, entrada.docId);
     const leerLista = async <T,>(sub: string) =>
-      (await getDocs(collection(db, `users/${clinicUid}/pacientes/${pid}/${sub}`))).docs.map((d) => ({
+      (await getDocs(collection(db, `${rutaDatosClinica(clinicUid)}/pacientes/${pid}/${sub}`))).docs.map((d) => ({
         ...(d.data() as T),
         id: d.id,
       }));
@@ -2492,7 +2660,7 @@ export function PatientDataProvider({
 
   /** Lee una subcolección del paciente directo de Firestore. */
   const leerSubcoleccion = async <T,>(patientId: string, sub: string) =>
-    (await getDocs(collection(db, `users/${clinicUid}/pacientes/${patientId}/${sub}`))).docs.map((d) => ({
+    (await getDocs(collection(db, `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/${sub}`))).docs.map((d) => ({
       ...(d.data() as T),
       id: d.id,
     }));
@@ -2519,7 +2687,7 @@ export function PatientDataProvider({
     const ids = new Set(candidatos.map((c) => c.presupuestoId));
     const next = presupuestos.filter((p) => !ids.has(p.id));
     archivarYEliminar(
-      `users/${clinicUid}/pacientes/${patientId}/presupuestos`,
+      `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/presupuestos`,
       presupuestos.filter((p) => ids.has(p.id)) as unknown as ({ id: string } & Record<string, unknown>)[]
     );
     registrarDeltaPresupuestos(presupuestos, next);
@@ -2548,7 +2716,7 @@ export function PatientDataProvider({
   const aplicarFinanzasRecalculadas = async (nuevo: FinanzasConfig) => {
     if (!clinicUid) throw new Error("Sin clínica activa.");
     // Sin merge: reemplaza el documento completo, así también se quitan fechas que sobraban.
-    await setDoc(doc(db, `users/${clinicUid}/config/finanzas`), nuevo);
+    await setDoc(doc(db, `${rutaDatosClinica(clinicUid)}/config/finanzas`), nuevo);
     // Reconstruido contra los pagos reales: lo que se hubiera perdido ya está
     // de vuelta, así que el aviso deja de tener de qué avisar.
     setResumenCobrosFallo(false);
@@ -2584,7 +2752,7 @@ export function PatientDataProvider({
         try {
           const reconstruido = await revisarFinanzasContraPagos();
           // La base se vuelve a leer del servidor para no completar sobre una copia vieja.
-          const ref = doc(db, `users/${clinicUid}/config/finanzas`);
+          const ref = doc(db, `${rutaDatosClinica(clinicUid)}/config/finanzas`);
           const guardado = ((await getDoc(ref)).data() ?? finanzasInicial) as FinanzasConfig;
           const { deltas, faltante } = deltasParaCompletar(guardado, reconstruido.nuevo);
           if (!deltas) return;
@@ -2667,7 +2835,7 @@ export function PatientDataProvider({
       if (!plan) return { ok: false, mensaje: "Los renglones no coinciden uno a uno; revísalo a mano en el expediente." };
       const etiquetas = new Map(deCita.items.map((i) => [i.id, i.note || i.procedure]));
       const pagosNuevos = aplicarUnionAPagos(pagos, plan, etiquetas);
-      const base = `users/${clinicUid}/pacientes/${d.patientId}`;
+      const base = `${rutaDatosClinica(clinicUid)}/pacientes/${d.patientId}`;
       // 1) los pagos pasan a descontar del presupuesto de la cita (el monto cobrado no cambia).
       await Promise.all(
         pagosNuevos.filter((p, i) => p !== pagos[i]).map((p) => setDoc(doc(db, `${base}/pagos`, p.id), p))
@@ -2701,7 +2869,7 @@ export function PatientDataProvider({
       );
       if (!vigente) return { ok: false, mensaje: "Ya cambió: este presupuesto ya no aparece como control por error." };
       if (vigente.accion === "revisar") return { ok: false, mensaje: vigente.motivoRevisar ?? "Hay que revisarlo a mano." };
-      const base = `users/${clinicUid}/pacientes/${p.patientId}`;
+      const base = `${rutaDatosClinica(clinicUid)}/pacientes/${p.patientId}`;
       const pagosNuevos = vigente.accion === "pasar_pagos" ? aplicarMovimientosAPagos(pagos, vigente.movimientos) : pagos;
       // 1) los pagos pasan a descontar del presupuesto principal (el monto cobrado no cambia).
       await Promise.all(pagosNuevos.filter((x, i) => x !== pagos[i]).map((x) => setDoc(doc(db, `${base}/pagos`, x.id), x)));
@@ -2763,7 +2931,7 @@ export function PatientDataProvider({
   const cancelarDevolucion = async (patientId: string, devolucionId: string) => {
     if (!clinicUid) return;
     await cancelarDevolucionBorrador(db, clinicUid, patientId, devolucionId, uid);
-    await setDoc(doc(db, `users/${clinicUid}/devolucionesLog/${devolucionId}-cancelada`), {
+    await setDoc(doc(db, `${rutaDatosClinica(clinicUid)}/devolucionesLog/${devolucionId}-cancelada`), {
       id: `${devolucionId}-cancelada`,
       tipo: "devolucion_cancelada",
       patientId,
@@ -2782,7 +2950,7 @@ export function PatientDataProvider({
   ) => {
     if (!clinicUid) return;
     await registrarCorreccionDevolucion(db, clinicUid, patientId, devolucionId, correccion, uid);
-    await setDoc(doc(db, `users/${clinicUid}/devolucionesLog/${devolucionId}-correccion`), {
+    await setDoc(doc(db, `${rutaDatosClinica(clinicUid)}/devolucionesLog/${devolucionId}-correccion`), {
       id: `${devolucionId}-correccion`,
       tipo: "devolucion_corregida",
       patientId,
@@ -2806,9 +2974,9 @@ export function PatientDataProvider({
     url: string
   ) => {
     if (!clinicUid) return;
-    const ref = doc(db, `users/${clinicUid}/pacientes/${patientId}/devoluciones/${devolucionId}`);
+    const ref = doc(db, `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/devoluciones/${devolucionId}`);
     await updateDoc(ref, { firmaRecepcionStoragePath: path, firmaRecepcionUrl: url });
-    await setDoc(doc(db, `users/${clinicUid}/devolucionesLog/${devolucionId}-firma`), {
+    await setDoc(doc(db, `${rutaDatosClinica(clinicUid)}/devolucionesLog/${devolucionId}-firma`), {
       id: `${devolucionId}-firma`,
       tipo: "firma_recepcion_agregada",
       patientId,
@@ -2824,7 +2992,7 @@ export function PatientDataProvider({
     if (!clinicUid) return;
     const prevArr = comparativasPorPaciente[patientId] ?? [];
     const next = resolveUpdater(updater, prevArr);
-    syncFirestoreList(`users/${clinicUid}/pacientes/${patientId}/comparativas`, prevArr, next);
+    syncFirestoreList(`${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/comparativas`, prevArr, next);
     setComparativasPorPacienteState((prev) => ({ ...prev, [patientId]: next }));
   };
 
@@ -2859,7 +3027,7 @@ export function PatientDataProvider({
    * existiera esta bitácora), no hay nada que reflejar — no es un error. */
   const reflejarEnOtsLog = async (id: string, siguiente: SolicitudLaboratorio) => {
     if (!clinicUid || !otsLog.some((o) => o.id === id)) return;
-    await updateDoc(doc(db, `users/${clinicUid}/otsLog/${id}`), {
+    await updateDoc(doc(db, `${rutaDatosClinica(clinicUid)}/otsLog/${id}`), {
       laboratorio: siguiente.laboratorio,
       trabajo: siguiente.trabajo,
       medico: siguiente.medico,
@@ -2870,7 +3038,7 @@ export function PatientDataProvider({
 
   const eliminarDeOtsLog = async (id: string) => {
     if (!clinicUid || !otsLog.some((o) => o.id === id)) return;
-    await deleteDoc(doc(db, `users/${clinicUid}/otsLog/${id}`)).catch((err) =>
+    await deleteDoc(doc(db, `${rutaDatosClinica(clinicUid)}/otsLog/${id}`)).catch((err) =>
       console.error(`No se pudo eliminar otsLog/${id}`, err)
     );
   };
@@ -2932,7 +3100,7 @@ export function PatientDataProvider({
     next: SolicitudLaboratorio[]
   ) => {
     if (!clinicUid) return;
-    syncFirestoreList(`users/${clinicUid}/pacientes/${patientId}/laboratorios`, prevArr, next);
+    syncFirestoreList(`${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/laboratorios`, prevArr, next);
     const contarPendientes = (arr: SolicitudLaboratorio[]) =>
       arr.filter((s) => s.estatus !== "Recibido").length;
     const deltaPendientes = contarPendientes(next) - contarPendientes(prevArr);
@@ -2979,7 +3147,7 @@ export function PatientDataProvider({
     id: string
   ): Promise<SolicitudLaboratorio | null> => {
     if (!clinicUid) return null;
-    const snap = await getDoc(doc(db, `users/${clinicUid}/pacientes/${patientId}/laboratorios/${id}`));
+    const snap = await getDoc(doc(db, `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/laboratorios/${id}`));
     if (!snap.exists()) return null;
     return { ...(snap.data() as SolicitudLaboratorio), id: snap.id };
   };
@@ -2995,7 +3163,7 @@ export function PatientDataProvider({
     cambios: Partial<Omit<SolicitudLaboratorio, "id">>
   ) => {
     if (!clinicUid) return;
-    const snap = await getDocs(collection(db, `users/${clinicUid}/pacientes/${patientId}/laboratorios`));
+    const snap = await getDocs(collection(db, `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/laboratorios`));
     const prevArr = snap.docs.map((d) => ({ ...(d.data() as SolicitudLaboratorio), id: d.id }));
     const next = prevArr.map((s) => (s.id === id ? { ...s, ...cambios } : s));
     aplicarCambiosLaboratorios(patientId, prevArr, next);
@@ -3003,7 +3171,7 @@ export function PatientDataProvider({
 
   const eliminarSolicitudLaboratorioDirecta = async (patientId: string, id: string) => {
     if (!clinicUid) return;
-    const snap = await getDocs(collection(db, `users/${clinicUid}/pacientes/${patientId}/laboratorios`));
+    const snap = await getDocs(collection(db, `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/laboratorios`));
     const prevArr = snap.docs.map((d) => ({ ...(d.data() as SolicitudLaboratorio), id: d.id }));
     const next = prevArr.filter((s) => s.id !== id);
     aplicarCambiosLaboratorios(patientId, prevArr, next);
@@ -3027,7 +3195,7 @@ export function PatientDataProvider({
       // preservan tal cual.
       const otrasExistentes = prevAll.filter((n) => esNotaV2(n) || esNotaAdministrativa(n));
       const nextV1 = resolveUpdater(updater, prevV1);
-      syncFirestoreList(`users/${clinicUid}/pacientes/${patientId}/notasEvolucion`, prevV1, nextV1);
+      syncFirestoreList(`${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/notasEvolucion`, prevV1, nextV1);
       return { ...prev, [patientId]: [...nextV1, ...otrasExistentes] };
     });
   };
@@ -3040,7 +3208,7 @@ export function PatientDataProvider({
   // automáticamente — no hace falta actualizar el estado local aquí. ----
 
   function notaEvolucionDocRef(patientId: string, notaId: string) {
-    return doc(db, `users/${clinicUid}/pacientes/${patientId}/notasEvolucion`, notaId);
+    return doc(db, `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/notasEvolucion`, notaId);
   }
 
   const guardarBorradorNota = async (patientId: string, nota: NotaEvolucionV2) => {
@@ -3137,10 +3305,10 @@ export function PatientDataProvider({
     // esto: solo escribe las claves presentes en `next`, preserva el resto.
     const prev = historiaClinicaPorPaciente[patientId] ?? respuestasVacias;
     const next = resolveUpdater(updater, prev);
-    setDoc(doc(db, `users/${clinicUid}/pacientes/${patientId}/historiaClinica`, "respuestas"), next, {
+    setDoc(doc(db, `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/historiaClinica`, "respuestas"), next, {
       merge: true,
     }).catch((err) =>
-      avisarFalloGuardado(`users/${clinicUid}/pacientes/${patientId}/historiaClinica/respuestas`, err)
+      avisarFalloGuardado(`${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/historiaClinica/respuestas`, err)
     );
     setHistoriaClinicaPorPacienteState((p) => ({ ...p, [patientId]: next }));
   };
@@ -3155,8 +3323,8 @@ export function PatientDataProvider({
     // fotosVacias por una suscripción aún no resuelta.
     const prev = fotosPorPaciente[patientId] ?? fotosVacias;
     const next = resolveUpdater(updater, prev);
-    setDoc(doc(db, `users/${clinicUid}/pacientes/${patientId}/fotos`, "datos"), next, { merge: true }).catch((err) =>
-      avisarFalloGuardado(`users/${clinicUid}/pacientes/${patientId}/fotos/datos`, err)
+    setDoc(doc(db, `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/fotos`, "datos"), next, { merge: true }).catch((err) =>
+      avisarFalloGuardado(`${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/fotos/datos`, err)
     );
     setFotosPorPacienteState((p) => ({ ...p, [patientId]: next }));
   };
@@ -3166,7 +3334,7 @@ export function PatientDataProvider({
     setMembresiasPorPacienteState((prev) => {
       const prevArr = prev[patientId] ?? [];
       const next = resolveUpdater(updater, prevArr);
-      syncFirestoreList(`users/${clinicUid}/pacientes/${patientId}/membresias`, prevArr, next);
+      syncFirestoreList(`${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/membresias`, prevArr, next);
       return { ...prev, [patientId]: next };
     });
   };
@@ -3402,6 +3570,19 @@ export function PatientDataProvider({
     // pagos: la agenda no tiene efectos económicos. Un cargo por cancelación, si se quiere, es una acción explícita.
   };
 
+  /** Agrega al lote un registro de la bitácora de accesos (quién, qué, a quién y cuándo — la hora la pone el
+   * servidor). Va en el MISMO lote que el cambio, así nunca hay un cambio de acceso sin su constancia. */
+  const anotarAcceso = (
+    lote: WriteBatch,
+    datos: Omit<RegistroBitacoraAcceso, "id" | "en" | "clinicId" | "actorUid" | "actorCorreo">
+  ) => {
+    if (!clinicUid) return;
+    lote.set(doc(collection(db, "clinicAccessLog")), {
+      ...construirRegistroAcceso({ clinicId: clinicUid, actorUid: uid, actorCorreo: userEmail, ...datos }),
+      en: serverTimestamp(),
+    });
+  };
+
   const invitarColaborador = async (data: {
     nombre: string;
     correo: string;
@@ -3417,7 +3598,8 @@ export function PatientDataProvider({
     // aparte; agregar el correo después (actualizarCorreoInvitacion) migra
     // la invitación al id correcto para que sí se pueda reclamar.
     const inviteId = correo ? `${clinicUid}_${correo}` : `${clinicUid}_pendiente_${Date.now()}`;
-    await setDoc(doc(db, "clinicInvites", inviteId), {
+    const lote = writeBatch(db);
+    lote.set(doc(db, "clinicInvites", inviteId), {
       clinicId: clinicUid,
       nombreClinica: clinicInfo?.nombre || "",
       email: correo,
@@ -3426,6 +3608,8 @@ export function PatientDataProvider({
       role: data.rol,
       status: "pending",
     } satisfies ClinicInvite);
+    anotarAcceso(lote, { accion: "invito", objetivoNombre: data.nombre.trim(), objetivoCorreo: correo, rolNuevo: data.rol });
+    await lote.commit();
   };
 
   const eliminarInvitacion = async (inviteId: string) => {
@@ -3455,9 +3639,24 @@ export function PatientDataProvider({
     if (nuevoId !== inviteId) await deleteDoc(doc(db, "clinicInvites", inviteId));
   };
 
+  const miembroPorId = (memberId: string) => miembrosDeLaClinica.find((c) => `${c.clinicId}_${c.uid}` === memberId);
+
+  /** Borra por completo el registro del integrante (solo para quitar solicitudes o registros ya inactivos que no
+   * hacen falta). Para dejar de dar acceso a alguien sin perder su historial, usa `desactivarColaborador`. */
   const eliminarColaborador = async (memberId: string) => {
-    const miembro = colaboradoresActivos.find((c) => `${c.clinicId}_${c.uid}` === memberId);
-    await deleteDoc(doc(db, "clinicMembers", memberId));
+    const miembro = miembroPorId(memberId);
+    const lote = writeBatch(db);
+    lote.delete(doc(db, "clinicMembers", memberId));
+    if (miembro) {
+      anotarAcceso(lote, {
+        accion: "elimino",
+        objetivoUid: miembro.uid,
+        objetivoNombre: miembro.nombre,
+        objetivoCorreo: miembro.correo,
+        rolAnterior: miembro.role,
+      });
+    }
+    await lote.commit();
     if (miembro) {
       await deleteDoc(doc(db, `users/${miembro.clinicId}/recursos`, `ruid_${miembro.uid}`)).catch(() => {
         // El colaborador pudo no tener un recurso asociado (p. ej. si se creó antes de este cambio) — no es un error.
@@ -3465,10 +3664,90 @@ export function PatientDataProvider({
     }
   };
 
-  const actualizarRolColaborador = async (memberId: string, rol: RolClinica) => {
-    const miembro = colaboradoresActivos.find((c) => `${c.clinicId}_${c.uid}` === memberId);
+  /** Crea un código nuevo y apaga el anterior (si lo había). Si por casualidad el código ya lo usa otra clínica,
+   * Firestore rechaza el lote y se intenta con otro. */
+  const generarCodigoUnionClinica = async (): Promise<string> => {
+    if (!clinicUid) throw new Error("Sin clínica activa.");
+    let ultimoError: unknown = null;
+    for (let intento = 0; intento < 5; intento += 1) {
+      const codigo = generarCodigoUnion();
+      const lote = writeBatch(db);
+      if (codigoUnion) lote.update(doc(db, "clinicCodigos", codigoUnion), { activo: false, clinicId: clinicUid });
+      lote.set(doc(db, "clinicCodigos", codigo), { clinicId: clinicUid, activo: true, creadoPorUid: uid, creadoEl: new Date().toISOString() });
+      try {
+        await lote.commit();
+        return codigo;
+      } catch (err) {
+        ultimoError = err;
+      }
+    }
+    throw ultimoError instanceof Error ? ultimoError : new Error("No se pudo generar el código.");
+  };
+
+  const desactivarCodigoUnionClinica = async () => {
+    if (!clinicUid || !codigoUnion) return;
+    await updateDoc(doc(db, "clinicCodigos", codigoUnion), { activo: false });
+  };
+
+  /** Quita el acceso de inmediato pero conserva el registro: lo que esa persona firmó o capturó sigue siendo
+   * suyo en el historial, y se puede reactivar. */
+  const desactivarColaborador = async (memberId: string) => {
+    const miembro = miembroPorId(memberId);
+    if (!miembro || miembro.uid === clinicInfo?.ownerId) return;
+    const lote = writeBatch(db);
+    lote.update(doc(db, "clinicMembers", memberId), { status: "inactivo" });
+    anotarAcceso(lote, { accion: "desactivo", objetivoUid: miembro.uid, objetivoNombre: miembro.nombre, objetivoCorreo: miembro.correo, rolAnterior: miembro.role });
+    await lote.commit();
+  };
+
+  const reactivarColaborador = async (memberId: string) => {
+    const miembro = miembroPorId(memberId);
     if (!miembro) return;
-    await setDoc(doc(db, "clinicMembers", memberId), { ...miembro, role: rol }, { merge: true });
+    const lote = writeBatch(db);
+    lote.update(doc(db, "clinicMembers", memberId), { status: "active", aprobadoPorUid: uid, aprobadoEl: new Date().toISOString() });
+    anotarAcceso(lote, { accion: "reactivo", objetivoUid: miembro.uid, objetivoNombre: miembro.nombre, objetivoCorreo: miembro.correo, rolNuevo: miembro.role });
+    await lote.commit();
+  };
+
+  /** Una persona que pidió unirse con el código de la clínica queda "pendiente": el acceso empieza cuando un
+   * administrador la aprueba aquí, eligiendo su rol. */
+  const aprobarSolicitudUnion = async (memberId: string, rolAsignado: RolClinica) => {
+    const miembro = miembroPorId(memberId);
+    if (!miembro || miembro.status !== "pendiente") return;
+    const lote = writeBatch(db);
+    lote.update(doc(db, "clinicMembers", memberId), { status: "active", role: rolAsignado, aprobadoPorUid: uid, aprobadoEl: new Date().toISOString() });
+    anotarAcceso(lote, { accion: "aprobo", objetivoUid: miembro.uid, objetivoNombre: miembro.nombre, objetivoCorreo: miembro.correo, rolNuevo: rolAsignado });
+    await lote.commit();
+  };
+
+  const rechazarSolicitudUnion = async (memberId: string) => {
+    const miembro = miembroPorId(memberId);
+    if (!miembro || miembro.status !== "pendiente") return;
+    const lote = writeBatch(db);
+    lote.delete(doc(db, "clinicMembers", memberId));
+    anotarAcceso(lote, { accion: "rechazo", objetivoUid: miembro.uid, objetivoNombre: miembro.nombre, objetivoCorreo: miembro.correo });
+    await lote.commit();
+  };
+
+  /** El dueño registrado le pasa la administración a otro administrador activo. La clínica conserva su
+   * identidad (mismo id) y todos sus datos; solo cambia quién tiene el control de origen. */
+  const transferirAdministracion = async (nuevoUid: string) => {
+    if (!clinicUid || clinicInfo?.ownerId !== uid) return;
+    const nuevo = colaboradoresActivos.find((m) => m.uid === nuevoUid && m.role === "admin");
+    if (!nuevo) throw new Error("Solo se puede transferir a un administrador activo de la clínica.");
+    const lote = writeBatch(db);
+    lote.update(doc(db, "clinics", clinicUid), { ownerId: nuevoUid });
+    anotarAcceso(lote, { accion: "transfirio_administracion", objetivoUid: nuevoUid, objetivoNombre: nuevo.nombre, objetivoCorreo: nuevo.correo });
+    await lote.commit();
+  };
+
+  const actualizarRolColaborador = async (memberId: string, rol: RolClinica) => {
+    const miembro = miembroPorId(memberId);
+    if (!miembro || miembro.role === rol) return;
+    const lote = writeBatch(db);
+    lote.set(doc(db, "clinicMembers", memberId), { ...miembro, role: rol }, { merge: true });
+    anotarAcceso(lote, { accion: "cambio_rol", objetivoUid: miembro.uid, objetivoNombre: miembro.nombre, objetivoCorreo: miembro.correo, rolAnterior: miembro.role, rolNuevo: rol });
+    await lote.commit();
   };
 
   const actualizarWhatsappColaborador = async (memberId: string, whatsapp: string) => {
@@ -3504,6 +3783,31 @@ export function PatientDataProvider({
       { ...miembro, recursosVisibles: recursoIds && recursoIds.length > 0 ? recursoIds : [] },
       { merge: true }
     );
+  };
+
+  /** Reemplaza los casos que puede ver un especialista externo. Se guarda junto con su registro en la bitácora. */
+  const asignarCasosColaborador = async (memberId: string, casos: string[]) => {
+    const miembro = miembroPorId(memberId);
+    if (!miembro || miembro.role !== "especialista") return;
+    const unicos = [...new Set(casos)];
+    const lote = writeBatch(db);
+    lote.set(doc(db, "clinicMembers", memberId), { ...miembro, casosAsignados: unicos }, { merge: true });
+    anotarAcceso(lote, { accion: "asigno_casos", objetivoUid: miembro.uid, objetivoNombre: miembro.nombre, objetivoCorreo: miembro.correo, detalle: `${unicos.length} ${unicos.length === 1 ? "caso" : "casos"}` });
+    await lote.commit();
+  };
+
+  const actualizarPermisosColaborador = async (memberId: string, cambios: { permisoCobros?: boolean; permisoClinico?: boolean }) => {
+    const miembro = miembroPorId(memberId);
+    if (!miembro) return;
+    const descripcion = [
+      cambios.permisoCobros !== undefined ? `cobros: ${cambios.permisoCobros ? "sí" : "no"}` : null,
+      cambios.permisoClinico !== undefined ? `lo clínico: ${cambios.permisoClinico ? "sí" : "no"}` : null,
+    ].filter(Boolean).join(", ");
+    if (!descripcion) return;
+    const lote = writeBatch(db);
+    lote.set(doc(db, "clinicMembers", memberId), { ...miembro, ...cambios }, { merge: true });
+    anotarAcceso(lote, { accion: "cambio_permisos", objetivoUid: miembro.uid, objetivoNombre: miembro.nombre, objetivoCorreo: miembro.correo, detalle: descripcion });
+    await lote.commit();
   };
 
   if (!resolved) {
@@ -3738,6 +4042,11 @@ export function PatientDataProvider({
         misRecursosVisibles,
         actualizarRecursosVisiblesColaborador,
         puedeVerFinanzas: rol === "admin",
+        puedeCobrar: rol === "admin" || misPermisos.permisoCobros,
+        permisoClinico: misPermisos.permisoClinico,
+        misCasosAsignados: misPermisos.casosAsignados,
+        asignarCasosColaborador,
+        actualizarPermisosColaborador,
         puedeEliminar: puedeEliminarConRol(rol),
         clinicInfo,
         setClinicInfo,
@@ -3749,6 +4058,18 @@ export function PatientDataProvider({
         membresiasDisponibles,
         seleccionarClinica,
         colaboradoresActivos,
+        colaboradoresInactivos,
+        solicitudesUnion,
+        bitacoraAcceso,
+        esDuenoRegistrado: !!uid && clinicInfo?.ownerId === uid,
+        codigoUnion,
+        generarCodigoUnionClinica,
+        desactivarCodigoUnionClinica,
+        desactivarColaborador,
+        reactivarColaborador,
+        aprobarSolicitudUnion,
+        rechazarSolicitudUnion,
+        transferirAdministracion,
         invitacionesPendientes,
         invitarColaborador,
         eliminarInvitacion,

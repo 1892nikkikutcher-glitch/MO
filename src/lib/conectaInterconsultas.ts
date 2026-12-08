@@ -36,6 +36,7 @@ import { sanearNombreArchivo, TAMANIO_MAXIMO_ARCHIVO_BYTES } from "./archivosCon
 import type { DiagnosticoPaciente, NotaEvolucionAny } from "./notasEvolucion";
 import type { PlanTratamientoItem } from "./planTratamiento";
 import type { ArchivoInterconsulta } from "./moConecta";
+import { rutaDatosClinica } from "@/lib/clinicaId";
 
 export type CrearInterconsultaInput = {
   clinicaRemitenteId: string;
@@ -147,7 +148,7 @@ export async function construirExpedienteCompartido(args: {
     for (const foto of fotos) {
       // Solo se copian objetos que de verdad cuelgan de ESTE paciente y son JPEG
       // dentro del límite — nunca una ruta arbitraria.
-      if (!foto.path.startsWith(`users/${clinicaId}/pacientes/${pacienteId}/fotos/`)) continue;
+      if (!foto.path.startsWith(`${rutaDatosClinica(clinicaId)}/pacientes/${pacienteId}/fotos/`)) continue;
       // De las radiografías y los documentos viajan también el tipo y la nota (en el nombre y en la descripción del archivo).
       const conDetalles = Boolean(foto.esRadiografia || foto.esDocumento);
       const descripcion = foto.esRadiografia ? descripcionDeRadiografia(foto) : foto.esDocumento ? descripcionDeDocumento(foto) : undefined;
