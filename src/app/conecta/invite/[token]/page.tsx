@@ -9,7 +9,7 @@
 import { use, useEffect, useState } from "react";
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
-import { obtenerInvitacionPublicaApi, reclamarInvitacionApi } from "@/lib/conectaApi";
+import { estadoInvitacionApi, obtenerInvitacionPublicaApi, reclamarInvitacionApi } from "@/lib/conectaApi";
 import { AutenticacionInline, Shell, VerificarCorreo, botonPrimario } from "@/components/conecta/InvitacionComun";
 
 type InvitacionPublica = {
@@ -80,17 +80,63 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
   );
 }
 
+type Vista =
+  | { tipo: "cargando" }
+  | { tipo: "ninguna" }
+  | { tipo: "pendiente" }
+  | { tipo: "rechazada" }
+  | { tipo: "aprobada"; interconsultaId: string | null; abiertos: number; pendientes: number };
+
+/** Cada cuánto se vuelve a preguntar si ya hubo respuesta mientras la pantalla sigue abierta. */
+const MS_REVISAR_RESPUESTA = 20_000;
+
 function ReclamarInvitacion({ token }: { token: string }) {
   const [reclamando, setReclamando] = useState(false);
-  const [resultado, setResultado] = useState<{ tipo: string; adicionales?: number } | null>(null);
+  const [vista, setVista] = useState<Vista>({ tipo: "cargando" });
   const [error, setError] = useState<string | null>(null);
+
+  // Al abrir (o reabrir) el enlace se consulta qué pasó con esta cuenta: así la pantalla refleja el resultado en vez de
+  // volver a empezar. No pide ni cambia nada.
+  async function consultar(): Promise<Vista> {
+    try {
+      const e = await estadoInvitacionApi(token);
+      if (e.estado === "aprobada") return { tipo: "aprobada", interconsultaId: e.interconsultaId, abiertos: e.abiertos, pendientes: e.pendientes };
+      if (e.estado === "pendiente") return { tipo: "pendiente" };
+      if (e.estado === "rechazada") return { tipo: "rechazada" };
+    } catch {
+      // Sin respuesta del servidor se ofrece el botón de siempre.
+    }
+    return { tipo: "ninguna" };
+  }
+
+  useEffect(() => {
+    let vivo = true;
+    void consultar().then((v) => vivo && setVista(v));
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+
+  useEffect(() => {
+    if (vista.tipo !== "pendiente") return;
+    const t = setInterval(() => void consultar().then((v) => setVista((actual) => (actual.tipo === "pendiente" ? v : actual))), MS_REVISAR_RESPUESTA);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vista.tipo, token]);
 
   async function reclamar() {
     setReclamando(true);
     setError(null);
     try {
       const r = await reclamarInvitacionApi(token);
-      setResultado(r);
+      if (r.tipo === "acceso_otorgado") {
+        setVista({ tipo: "aprobada", interconsultaId: r.interconsultaId, abiertos: (r.adicionales ?? 0) + 1, pendientes: 0 });
+      } else if (r.tipo === "solicitud_rechazada") {
+        setVista({ tipo: "rechazada" });
+      } else {
+        setVista({ tipo: "pendiente" });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo reclamar la invitación.");
     } finally {
@@ -98,38 +144,53 @@ function ReclamarInvitacion({ token }: { token: string }) {
     }
   }
 
-  if (resultado?.tipo === "acceso_otorgado") {
+  if (vista.tipo === "cargando") return <p className="text-sm text-ink/50">Revisando tu invitación…</p>;
+
+  if (vista.tipo === "aprobada") {
+    const enlace = vista.interconsultaId ? `/?conecta=${encodeURIComponent(vista.interconsultaId)}` : "/";
     return (
       <div className="space-y-2">
-        <p className="text-sm text-success">
-          {resultado.adicionales
-            ? `Acceso otorgado — ya puedes ver estos ${resultado.adicionales + 1} casos en MO.`
-            : "Acceso otorgado — ya puedes ver este caso en MO."}
+        <p className="text-sm font-medium text-success">Acceso aprobado</p>
+        <p className="text-xs text-ink/60">
+          {vista.abiertos > 1 ? `Ya puedes ver estos ${vista.abiertos} casos en MO.` : "Ya puedes ver este caso en MO."}
+          {vista.pendientes > 0 ? ` Otros ${vista.pendientes} siguen pendientes de aprobación.` : ""}
         </p>
-        <a href="/" className={`${botonPrimario} block w-full text-center`}>
-          Ir a MO Conecta
+        <a href={enlace} className={`${botonPrimario} block w-full text-center`}>
+          Abrir interconsulta
         </a>
       </div>
     );
   }
-  if (resultado?.tipo === "solicitud_creada") {
+  if (vista.tipo === "pendiente") {
     return (
       <div className="space-y-3">
         <p className="text-sm text-warning">
-          Tu identidad no coincide exactamente con la que el remitente registró — se envió una solicitud de acceso.
-          Espera su aprobación.
+          Tu solicitud está pendiente de aprobación. Te avisaremos aquí cuando haya una respuesta.
         </p>
         <p className="text-xs text-ink/50">
-          Mientras esperas, puedes entrar a MO para completar tu perfil profesional u otras cosas — el acceso a
-          este caso en particular aparecerá solo, en cuanto el remitente lo apruebe.
+          Tu identidad no coincide exactamente con la que el remitente registró, así que a quien envió el caso le llegó un
+          aviso para aprobarte. Puedes entrar a MO mientras tanto: en cuanto lo apruebe, verás tu aviso en la campana.
         </p>
         <a href="/" className={`${botonPrimario} block w-full text-center`}>
           Ir a MO
         </a>
-        <button
-          onClick={() => signOut(auth)}
-          className="w-full text-center text-xs text-ink/50 hover:text-ink/80"
-        >
+        <button onClick={() => signOut(auth)} className="w-full text-center text-xs text-ink/50 hover:text-ink/80">
+          ¿Esta invitación era para otra cuenta tuya? Cierra sesión e identifícate de nuevo
+        </button>
+      </div>
+    );
+  }
+  if (vista.tipo === "rechazada") {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-danger">Tu solicitud de acceso no fue aprobada.</p>
+        <p className="text-xs text-ink/50">
+          Si crees que es un error, pide a quien te envió el caso que te lo mande de nuevo con tu correo de MO.
+        </p>
+        <a href="/" className={`${botonPrimario} block w-full text-center`}>
+          Ir a MO
+        </a>
+        <button onClick={() => signOut(auth)} className="w-full text-center text-xs text-ink/50 hover:text-ink/80">
           ¿Esta invitación era para otra cuenta tuya? Cierra sesión e identifícate de nuevo
         </button>
       </div>

@@ -152,6 +152,39 @@ export function resolverSolicitudAccesoApi(interconsultaId: string, solicitudId:
   });
 }
 
+export type DetalleSolicitudAccesoApi = {
+  id: string;
+  interconsultaId: string;
+  estado: "pendiente" | "aprobada" | "rechazada" | "vencida";
+  creadoEl: string;
+  resueltoEl: string | null;
+  solicitanteNombre: string | null;
+  solicitanteCorreo: string;
+  puedeDecidir: boolean;
+};
+
+/** Quién pidió acceso (nombre y correo verificado) y en qué estado está la solicitud. Sin datos clínicos. */
+export function detalleSolicitudAccesoApi(interconsultaId: string, solicitudId: string): Promise<DetalleSolicitudAccesoApi> {
+  return llamarApi(`/api/conecta/interconsultas/${interconsultaId}/solicitudes-acceso/${solicitudId}`);
+}
+
+export function marcarNotificacionLeidaApi(id: string) {
+  return llamarApi(`/api/conecta/notificaciones/${id}/leida`, { method: "POST" });
+}
+
+export type EstadoInvitacionParaCuentaApi = {
+  estado: "ninguna" | "pendiente" | "aprobada" | "rechazada";
+  interconsultaId: string | null;
+  abiertos: number;
+  pendientes: number;
+  total: number;
+};
+
+/** Qué pasó con esta cuenta y este enlace de invitación (no pide ni cambia nada). */
+export function estadoInvitacionApi(token: string): Promise<EstadoInvitacionParaCuentaApi> {
+  return llamarApi(`/api/conecta/invitaciones/${token}/estado`);
+}
+
 function archivoABase64(archivo: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const lector = new FileReader();

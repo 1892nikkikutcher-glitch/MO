@@ -52,12 +52,24 @@ export type SolicitudAcceso = {
   solicitanteUid: string;
   /** El correo verificado que efectivamente se comparó — para auditoría. */
   identidadVerificadaUsada: string;
+  /** Quién decide esta solicitud: la cuenta (uid) de quien envió el caso, fijada por el servidor al crearla. Ausente en
+   * solicitudes anteriores a este campo — en ese caso decide quien envió el caso (`aprobadorDeSolicitud`). */
+  aprobadorUid?: string;
   estado: EstadoSolicitudAcceso;
   creadoEl: string;
   venceEl: string;
   resueltoEl?: string;
   resueltoPorUid?: string;
 };
+
+/** Quién puede aprobar o rechazar una solicitud: el uid guardado en ella o, en las anteriores a ese campo, quien
+ * envió el caso. Siempre por identificador de cuenta, nunca por nombre. */
+export function aprobadorDeSolicitud(
+  solicitud: Pick<SolicitudAcceso, "aprobadorUid">,
+  interconsulta: { odontologoRemitenteUid: string }
+): string {
+  return solicitud.aprobadorUid || interconsulta.odontologoRemitenteUid;
+}
 
 const DIAS_VENCIMIENTO_INVITACION = 7; // "expiración breve" — antes 14
 const DIAS_VENCIMIENTO_SOLICITUD_ACCESO = 7;

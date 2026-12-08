@@ -2070,19 +2070,27 @@ function SalaDelCaso({ interconsulta, onVolver }: { interconsulta: Interconsulta
 
       {solicitudesAcceso.length > 0 && esRemitente && (
         <div className="space-y-2 rounded-2xl border border-warning/30 bg-warning/10 p-4">
-          <p className="text-sm font-medium text-warning">Solicitudes de acceso pendientes</p>
+          <p className="text-sm font-medium text-warning">Requiere tu aprobación</p>
           {solicitudesAcceso.map((s) => (
             <div key={s.id} className="flex items-center justify-between gap-3 text-sm">
-              <span className="text-ink/70">{s.identidadVerificadaUsada}</span>
+              <span className="text-ink/70">Pide acceso: {s.identidadVerificadaUsada}</span>
               <div className="flex gap-2">
                 <button
-                  onClick={() => resolverSolicitudAccesoApi(interconsulta.id, s.id, "aprobar")}
+                  onClick={() =>
+                    resolverSolicitudAccesoApi(interconsulta.id, s.id, "aprobar").catch((e) =>
+                      setError(e instanceof Error ? e.message : "No se pudo guardar tu decisión.")
+                    )
+                  }
                   className="rounded-lg bg-success/15 px-3 py-1 text-xs font-medium text-success"
                 >
-                  Aprobar
+                  Aprobar acceso
                 </button>
                 <button
-                  onClick={() => resolverSolicitudAccesoApi(interconsulta.id, s.id, "rechazar")}
+                  onClick={() =>
+                    resolverSolicitudAccesoApi(interconsulta.id, s.id, "rechazar").catch((e) =>
+                      setError(e instanceof Error ? e.message : "No se pudo guardar tu decisión.")
+                    )
+                  }
                   className="rounded-lg bg-danger/15 px-3 py-1 text-xs font-medium text-danger"
                 >
                   Rechazar

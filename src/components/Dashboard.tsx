@@ -91,6 +91,8 @@ import MoConecta from "./pages/MoConecta";
 import SelectorClinica from "./SelectorClinica";
 import UnirseAClinicaDialog from "./UnirseAClinicaDialog";
 import { codigoDeLaLiga } from "@/lib/unionClinica";
+import { BotonCampana, PanelAvisos } from "./conecta/AvisosConecta";
+import { interconsultaDeLaLiga } from "@/lib/notificacionesConecta";
 
 const paginasConstruidas = new Set([
   "inicio",
@@ -729,7 +731,24 @@ function DashboardBody({
       ),
     [clinicInfo?.ciudad, citas, recursos, sedes]
   );
-  const { casosRecibidos, uid: miUidConecta, novedades: novedadesConecta } = useMoConecta();
+  const { casosRecibidos, uid: miUidConecta, novedades: novedadesConecta, prepararAperturaDeInterconsulta } = useMoConecta();
+  // La campana de avisos y la apertura directa de una interconsulta (desde un aviso o desde el enlace de la invitación).
+  const [mostrarAvisos, setMostrarAvisos] = useState(false);
+  const [claveConecta, setClaveConecta] = useState(0);
+  function abrirInterconsulta(id: string) {
+    prepararAperturaDeInterconsulta(id);
+    setClaveConecta((k) => k + 1);
+    irAPagina("mo-conecta");
+  }
+  useEffect(() => {
+    const id = interconsultaDeLaLiga(window.location.search);
+    if (!id) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("conecta");
+    window.history.replaceState(null, "", url.pathname + (url.search || "") + url.hash);
+    abrirInterconsulta(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const porAtenderConecta = casosPorAtender(casosRecibidos, miUidConecta).length + novedadesConecta.length;
   // De qué lado va la barra lateral (solo computadora): preferencia de cada usuario.
   const [ladoNav, setLadoNav] = useLadoNavegacion(miUidConecta);
@@ -966,6 +985,7 @@ function DashboardBody({
                     <ShieldIcon />
                   </button>
                 )}
+                <BotonCampana onClick={() => setMostrarAvisos(true)} />
                 <button
                   onClick={() => setMostrarSugerencia(true)}
                   title="Enviar sugerencia"
@@ -1101,7 +1121,7 @@ function DashboardBody({
             <>
           {activePage === "inicio" && <Inicio />}
           {activePage === "panel-admin" && <PanelAdministrador />}
-          {activePage === "mo-conecta" && <MoConecta />}
+          {activePage === "mo-conecta" && <MoConecta key={claveConecta} />}
           {activePage === "pacientes" && <Pacientes />}
           {activePage === "agenda" && <Agenda />}
           {activePage === "recetas" && <Recetas />}
@@ -1182,6 +1202,7 @@ function DashboardBody({
       {showNuevoPaciente && (
         <GlobalNuevoPaciente onClose={() => setShowNuevoPaciente(false)} />
       )}
+      {mostrarAvisos && <PanelAvisos onClose={() => setMostrarAvisos(false)} alAbrirInterconsulta={abrirInterconsulta} />}
       {mostrarSugerencia && <SugerenciaModal onClose={() => setMostrarSugerencia(false)} />}
       {mostrarCompartir && <CompartirMoModal onClose={() => setMostrarCompartir(false)} />}
       {mostrarSelectorTema && (

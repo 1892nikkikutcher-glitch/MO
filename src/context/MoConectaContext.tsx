@@ -11,7 +11,9 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { collection, doc, onSnapshot, query, where, type Unsubscribe } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useNovedadesConecta } from "@/lib/useNovedadesConecta";
+import { useNotificacionesConecta } from "@/lib/useNotificacionesConecta";
 import type { Novedad } from "@/lib/novedadesConecta";
+import type { NotificacionConecta } from "@/lib/notificacionesConecta";
 import type { AfiliacionClinica, Interconsulta, PerfilProfesionalPrivado, PerfilProfesionalPublico } from "@/lib/moConecta";
 
 export type PacientePreseleccionado = { patientId: string; patientName: string };
@@ -37,6 +39,8 @@ type MoConectaContextValue = {
    * lista de interconsultas — mismo patrón que pacientePreseleccionado. */
   interconsultaPreseleccionada: string | null;
   verInterconsulta: (interconsultaId: string, paciente: PacientePreseleccionado) => void;
+  /** Deja un caso listo para abrirse en MO Conecta sin limitar el módulo a un paciente (desde un aviso o un enlace). */
+  prepararAperturaDeInterconsulta: (interconsultaId: string) => void;
   limpiarInterconsultaPreseleccionada: () => void;
   /** Si MO Conecta se abre DESDE el expediente de un paciente, solo se ve lo de
    * ese paciente. Lo fija el expediente (al solicitar o abrir un caso) y
@@ -48,6 +52,10 @@ type MoConectaContextValue = {
    * vez que lo viste (ver novedadesConecta.ts). */
   novedades: Novedad[];
   marcarNovedadesVistas: () => void;
+  /** Avisos de la campana (solicitudes de acceso a interconsultas): generales, sin datos clínicos. */
+  notificaciones: NotificacionConecta[];
+  notificacionesSinLeer: number;
+  marcarNotificacionLeida: (id: string) => Promise<void>;
 };
 
 const MoConectaContext = createContext<MoConectaContextValue | null>(null);
@@ -125,6 +133,7 @@ export function MoConectaProvider({ uid, children }: { uid: string; children: Re
   const casosEnviados = misCasos.filter((c) => c.odontologoRemitenteUid === uid);
   const casosRecibidos = misCasos.filter((c) => c.odontologoRemitenteUid !== uid);
   const { novedades, marcarVistas: marcarNovedadesVistas } = useNovedadesConecta(uid, casosEnviados, directorio);
+  const { notificaciones, sinLeer: notificacionesSinLeer, marcarLeida: marcarNotificacionLeida } = useNotificacionesConecta(uid);
 
   return (
     <MoConectaContext.Provider
@@ -149,10 +158,17 @@ export function MoConectaProvider({ uid, children }: { uid: string; children: Re
           setInterconsultaPreseleccionada(interconsultaId);
           setAlcanceDeExpediente(paciente);
         },
+        prepararAperturaDeInterconsulta: (interconsultaId) => {
+          setInterconsultaPreseleccionada(interconsultaId);
+          setAlcanceDeExpediente(null);
+        },
         alcanceDeExpediente,
         limpiarAlcanceDeExpediente: () => setAlcanceDeExpediente(null),
         novedades,
         marcarNovedadesVistas,
+        notificaciones,
+        notificacionesSinLeer,
+        marcarNotificacionLeida,
         limpiarInterconsultaPreseleccionada: () => setInterconsultaPreseleccionada(null),
       }}
     >

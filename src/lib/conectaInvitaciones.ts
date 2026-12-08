@@ -7,6 +7,7 @@ import { dbAdmin } from "./firebaseAdmin";
 import { ConectaError, aplicarRateLimit, nowISO, sinIndefinidos } from "./conectaServer";
 import { hashToken } from "./tokenHashServer";
 import {
+  aprobadorDeSolicitud,
   coincideIdentidad,
   existeInvitacionActivaDuplicada,
   fechaVencimientoInvitacion,
@@ -18,6 +19,8 @@ import {
   type InvitacionConecta,
   type SolicitudAcceso,
 } from "./invitacionesConecta";
+import { nuevaNotificacion, refNotificacion } from "./conectaNotificaciones";
+import { idNotificacion } from "./notificacionesConecta";
 import type { Interconsulta } from "./moConecta";
 
 export type CrearInvitacionInput = {
@@ -200,6 +203,8 @@ export async function obtenerInvitacionPublica(tokenCrudo: string) {
 export type ReclamarInvitacionResultado = (
   | { tipo: "acceso_otorgado"; interconsultaId: string }
   | { tipo: "solicitud_creada"; interconsultaId: string; solicitudId: string }
+  /** Quien debía decidir ya rechazó la solicitud de esta cuenta para este caso: no se vuelve a pedir en automático. */
+  | { tipo: "solicitud_rechazada"; interconsultaId: string; solicitudId: string }
 ) & {
   /** Otros casos enviados juntos que se procesaron con este mismo enlace. */
   adicionales?: number;
@@ -243,12 +248,17 @@ export async function reclamarInvitacion(
         const interconsultaSnap = await tx.get(interconsultaRef);
         // Un solo campo en el where (sin índice compuesto): en la práctica son 0 o 1 documentos por uid.
         const solicitudes = await tx.get(interconsultaRef.collection("solicitudesAcceso").where("solicitanteUid", "==", uid));
+        const propias = solicitudes.docs.map((d) => d.data() as SolicitudAcceso);
         return {
           invRef,
           invitacion,
           interconsultaRef,
           interconsulta: interconsultaSnap.exists ? (interconsultaSnap.data() as Interconsulta) : null,
-          solicitudPendiente: solicitudes.docs.map((d) => d.data() as SolicitudAcceso).find((s) => s.estado === "pendiente"),
+          solicitudPendiente: propias.find((s) => s.estado === "pendiente"),
+          // La más reciente que ya rechazaron: mientras siga así, abrir el enlace otra vez no insiste.
+          solicitudRechazada: propias
+            .filter((s) => s.estado === "rechazada")
+            .sort((a, b) => (b.resueltoEl ?? b.creadoEl).localeCompare(a.resueltoEl ?? a.creadoEl))[0],
         };
       })
     );
@@ -289,19 +299,39 @@ export async function reclamarInvitacion(
       // real, así que quemar el único uso dejaría sin forma de reintentar a quien se
       // equivocó de cuenta. La invitación sigue "activa" hasta que alguien la reclame
       // de verdad o venza por fecha.
+      // Ya aprobada antes (o ya es parte del caso, p. ej. quien lo envió abre su propio enlace): no hay nada que pedir.
+      if (interconsulta.participantesAutorizados.includes(uid)) {
+        return { tipo: "acceso_otorgado" as const, interconsultaId: l.invitacion.interconsultaId };
+      }
       if (l.solicitudPendiente) {
         return { tipo: "solicitud_creada" as const, interconsultaId: l.invitacion.interconsultaId, solicitudId: l.solicitudPendiente.id };
       }
+      if (l.solicitudRechazada) {
+        return { tipo: "solicitud_rechazada" as const, interconsultaId: l.invitacion.interconsultaId, solicitudId: l.solicitudRechazada.id };
+      }
       const solicitudRef = l.interconsultaRef.collection("solicitudesAcceso").doc();
+      // Quien decide es la cuenta que envió el caso, por identificador (nunca por nombre), fijada aquí en el servidor.
+      const aprobadorUid = interconsulta.odontologoRemitenteUid;
       const solicitud: SolicitudAcceso = {
         id: solicitudRef.id,
         solicitanteUid: uid,
         identidadVerificadaUsada: correoVerificado ? normalizarCorreo(correoVerificado) : "",
+        aprobadorUid,
         estado: "pendiente",
         creadoEl: ahora,
         venceEl: fechaVencimientoSolicitudAcceso(),
       };
       tx.set(solicitudRef, solicitud);
+      // El aviso para quien decide se escribe en la MISMA transacción que la solicitud: no puede quedar una sin la otra,
+      // y su id depende de la solicitud, así que reabrir el enlace nunca lo duplica.
+      const aviso = nuevaNotificacion(aprobadorUid, "acceso_solicitado", l.invitacion.interconsultaId, solicitudRef.id, ahora);
+      tx.set(aviso.ref, aviso.datos);
+      tx.set(l.interconsultaRef.collection("eventos").doc(), {
+        tipo: "solicitud_acceso_creada",
+        fecha: ahora,
+        uid,
+        solicitudId: solicitudRef.id,
+      });
       return { tipo: "solicitud_creada" as const, interconsultaId: l.invitacion.interconsultaId, solicitudId: solicitudRef.id };
     };
 
@@ -328,35 +358,173 @@ export async function resolverSolicitudAcceso(
   accion: "aprobar" | "rechazar"
 ): Promise<void> {
   const interconsultaRef = dbAdmin.collection("interconsultas").doc(interconsultaId);
-  const interconsultaSnap = await interconsultaRef.get();
-  if (!interconsultaSnap.exists) throw new ConectaError(404, "No existe esa interconsulta.");
-  const interconsulta = interconsultaSnap.data() as Interconsulta;
-  if (!interconsulta.participantesAutorizados.includes(resolutorUid)) {
-    throw new ConectaError(403, "No tienes acceso a esa interconsulta.");
-  }
-
   const solicitudRef = interconsultaRef.collection("solicitudesAcceso").doc(solicitudId);
-  const solicitudSnap = await solicitudRef.get();
-  if (!solicitudSnap.exists) throw new ConectaError(404, "No existe esa solicitud de acceso.");
-  const solicitud = solicitudSnap.data() as SolicitudAcceso;
-  if (solicitud.estado !== "pendiente") throw new ConectaError(409, "Esta solicitud ya fue resuelta.");
 
-  const ahora = nowISO();
-  const batch = dbAdmin.batch();
-  batch.set(
-    solicitudRef,
-    { estado: accion === "aprobar" ? "aprobada" : "rechazada", resueltoEl: ahora, resueltoPorUid: resolutorUid },
-    { merge: true }
-  );
-  if (accion === "aprobar" && !interconsulta.participantesAutorizados.includes(solicitud.solicitanteUid)) {
-    batch.set(
-      interconsultaRef,
-      {
-        participantesAutorizados: [...interconsulta.participantesAutorizados, solicitud.solicitanteUid],
-        actualizadoEl: ahora,
-      },
+  // Todo en una transacción: dos pulsaciones seguidas (o dos pestañas) no pueden decidir dos veces ni dejar el aviso
+  // de quien pidió acceso a medias.
+  await dbAdmin.runTransaction(async (tx) => {
+    const interconsultaSnap = await tx.get(interconsultaRef);
+    if (!interconsultaSnap.exists) throw new ConectaError(404, "No existe esa interconsulta.");
+    const interconsulta = interconsultaSnap.data() as Interconsulta;
+    if (!interconsulta.participantesAutorizados.includes(resolutorUid)) {
+      throw new ConectaError(403, "No tienes acceso a esa interconsulta.");
+    }
+
+    const solicitudSnap = await tx.get(solicitudRef);
+    if (!solicitudSnap.exists) throw new ConectaError(404, "No existe esa solicitud de acceso.");
+    const solicitud = solicitudSnap.data() as SolicitudAcceso;
+    // Ser parte del caso no basta: decide solo la cuenta asignada como aprobadora (la que envió el caso).
+    if (aprobadorDeSolicitud(solicitud, interconsulta) !== resolutorUid) {
+      throw new ConectaError(403, "Esta solicitud la decide quien envió el caso.");
+    }
+    if (solicitud.estado !== "pendiente") throw new ConectaError(409, "Esta solicitud ya fue resuelta.");
+
+    const avisoDeDecisionRef = refNotificacion(resolutorUid, idNotificacion("acceso_solicitado", solicitudId));
+    const avisoDeDecision = await tx.get(avisoDeDecisionRef);
+
+    const ahora = nowISO();
+    const aprobar = accion === "aprobar";
+    tx.set(
+      solicitudRef,
+      { estado: aprobar ? "aprobada" : "rechazada", resueltoEl: ahora, resueltoPorUid: resolutorUid },
       { merge: true }
     );
+    // Aprobar solo suma a esta persona a ESTA interconsulta; lo que pueda ver o hacer dentro lo siguen fijando las reglas de siempre.
+    if (aprobar && !interconsulta.participantesAutorizados.includes(solicitud.solicitanteUid)) {
+      tx.set(
+        interconsultaRef,
+        { participantesAutorizados: [...interconsulta.participantesAutorizados, solicitud.solicitanteUid], actualizadoEl: ahora },
+        { merge: true }
+      );
+    }
+    // Quien tenía que decidir ya lo hizo: su aviso queda leído aunque haya resuelto desde la sala del caso.
+    if (avisoDeDecision.exists) tx.set(avisoDeDecisionRef, { leida: true, leidaEl: ahora }, { merge: true });
+
+    const respuesta = nuevaNotificacion(
+      solicitud.solicitanteUid,
+      aprobar ? "acceso_aprobado" : "acceso_rechazado",
+      interconsultaId,
+      solicitudId,
+      ahora
+    );
+    tx.set(respuesta.ref, respuesta.datos);
+    tx.set(interconsultaRef.collection("eventos").doc(), {
+      tipo: aprobar ? "solicitud_acceso_aprobada" : "solicitud_acceso_rechazada",
+      fecha: ahora,
+      uid: resolutorUid,
+      solicitudId,
+      solicitanteUid: solicitud.solicitanteUid,
+    });
+  });
+}
+
+export type DetalleSolicitudAcceso = {
+  id: string;
+  interconsultaId: string;
+  estado: SolicitudAcceso["estado"];
+  creadoEl: string;
+  resueltoEl: string | null;
+  /** Nombre del perfil profesional de esa cuenta (o el de su cuenta de acceso); null si no tiene ninguno. */
+  solicitanteNombre: string | null;
+  /** El correo verificado con el que pidió acceso. */
+  solicitanteCorreo: string;
+  /** true si quien consulta es quien debe decidir y la solicitud sigue pendiente. */
+  puedeDecidir: boolean;
+};
+
+type CuentaDeAcceso = { displayName?: string | null; email?: string | null };
+
+/** Lo que ve quien debe decidir (o quien pidió) de una solicitud: nombre y correo verificado de quien pidió acceso y su
+ * estado. Nada clínico: ni paciente ni motivo del caso. Cualquier otra cuenta recibe 403. La identidad de quien pidió
+ * se resuelve SIEMPRE por su uid, jamás por coincidencia de nombres. */
+export async function detalleSolicitudAcceso(
+  uid: string,
+  interconsultaId: string,
+  solicitudId: string,
+  leerCuenta: (uid: string) => Promise<CuentaDeAcceso | null>
+): Promise<DetalleSolicitudAcceso> {
+  const interconsultaRef = dbAdmin.collection("interconsultas").doc(interconsultaId);
+  const [interconsultaSnap, solicitudSnap] = await Promise.all([
+    interconsultaRef.get(),
+    interconsultaRef.collection("solicitudesAcceso").doc(solicitudId).get(),
+  ]);
+  if (!interconsultaSnap.exists || !solicitudSnap.exists) throw new ConectaError(404, "No existe esa solicitud de acceso.");
+  const interconsulta = interconsultaSnap.data() as Interconsulta;
+  const solicitud = solicitudSnap.data() as SolicitudAcceso;
+
+  const esAprobador = aprobadorDeSolicitud(solicitud, interconsulta) === uid;
+  if (!esAprobador && solicitud.solicitanteUid !== uid) {
+    throw new ConectaError(403, "No tienes acceso a esa solicitud.");
   }
-  await batch.commit();
+
+  const perfilSnap = await dbAdmin.collection("perfilesProfesionalesPublicos").doc(solicitud.solicitanteUid).get();
+  const nombrePerfil = perfilSnap.exists ? ((perfilSnap.data()?.nombreCompleto as string | undefined) ?? "").trim() : "";
+  const cuenta = nombrePerfil ? null : await leerCuenta(solicitud.solicitanteUid).catch(() => null);
+  return {
+    id: solicitud.id,
+    interconsultaId,
+    estado: solicitud.estado,
+    creadoEl: solicitud.creadoEl,
+    resueltoEl: solicitud.resueltoEl ?? null,
+    solicitanteNombre: nombrePerfil || cuenta?.displayName?.trim() || null,
+    solicitanteCorreo: solicitud.identidadVerificadaUsada,
+    puedeDecidir: esAprobador && solicitud.estado === "pendiente",
+  };
+}
+
+export type EstadoDeInvitacionParaCuenta = {
+  /** ninguna: todavía no pidió nada · pendiente · aprobada (ya es parte del caso) · rechazada. */
+  estado: "ninguna" | "pendiente" | "aprobada" | "rechazada";
+  /** Caso al que lleva el enlace (el principal). */
+  interconsultaId: string | null;
+  /** Cuántos casos del mismo envío ya están abiertos / siguen pendientes para esta cuenta. */
+  abiertos: number;
+  pendientes: number;
+  total: number;
+};
+
+/** Qué pasó con esta cuenta y este enlace, SIN crear ni cambiar nada — para que la pantalla del enlace refleje el
+ * resultado al volver a abrirla. Considera los casos enviados juntos con el mismo enlace. */
+export async function estadoDeInvitacionParaCuenta(uid: string, tokenCrudo: string): Promise<EstadoDeInvitacionParaCuenta> {
+  const query = await dbAdmin.collection("invitacionesConecta").where("tokenHash", "==", hashToken(tokenCrudo)).limit(1).get();
+  if (query.empty) throw new ConectaError(404, "Invitación no encontrada.");
+  const principal = query.docs[0].data() as InvitacionConecta;
+
+  let invitaciones: InvitacionConecta[] = [principal];
+  if (principal.grupoId) {
+    const grupo = await dbAdmin.collection("invitacionesConecta").where("grupoId", "==", principal.grupoId).get();
+    const hermanas = grupo.docs
+      .map((d) => d.data() as InvitacionConecta)
+      .filter((i) => i.id !== principal.id && i.remitenteUid === principal.remitenteUid);
+    invitaciones = [principal, ...hermanas];
+  }
+
+  let abiertos = 0;
+  let pendientes = 0;
+  let rechazadas = 0;
+  let estadoPrincipal: EstadoDeInvitacionParaCuenta["estado"] = "ninguna";
+  for (const inv of invitaciones) {
+    const ref = dbAdmin.collection("interconsultas").doc(inv.interconsultaId);
+    const snap = await ref.get();
+    if (!snap.exists) continue;
+    const interconsulta = snap.data() as Interconsulta;
+    let estado: EstadoDeInvitacionParaCuenta["estado"] = "ninguna";
+    if (interconsulta.participantesAutorizados.includes(uid)) {
+      estado = "aprobada";
+    } else {
+      const solicitudes = await ref.collection("solicitudesAcceso").where("solicitanteUid", "==", uid).get();
+      const propias = solicitudes.docs.map((d) => d.data() as SolicitudAcceso);
+      if (propias.some((s) => s.estado === "pendiente")) estado = "pendiente";
+      else if (propias.some((s) => s.estado === "rechazada")) estado = "rechazada";
+    }
+    if (estado === "aprobada") abiertos++;
+    else if (estado === "pendiente") pendientes++;
+    else if (estado === "rechazada") rechazadas++;
+    if (inv.id === principal.id) estadoPrincipal = estado;
+  }
+
+  // Lo más relevante de todo el envío: si algo ya se abrió, eso; si no, lo pendiente; si no, el rechazo.
+  const estado: EstadoDeInvitacionParaCuenta["estado"] =
+    abiertos > 0 ? "aprobada" : pendientes > 0 ? "pendiente" : rechazadas > 0 ? "rechazada" : estadoPrincipal;
+  return { estado, interconsultaId: principal.interconsultaId, abiertos, pendientes, total: invitaciones.length };
 }
