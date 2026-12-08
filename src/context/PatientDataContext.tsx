@@ -42,8 +42,10 @@ import {
   where,
   writeBatch,
   type Unsubscribe,
+  type WriteBatch,
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
+import { construirRegistroAcceso, type RegistroBitacoraAcceso } from "@/lib/bitacoraAcceso";
 import { confirmarHorarioPuro } from "@/lib/horarioAtencion";
 import {
   horarioInicial,
@@ -598,6 +600,20 @@ function useClinicResolution(authUid: string, authEmail: string) {
       status: "active",
     };
     await setDoc(doc(db, "clinicMembers", memberId), nuevaMembresia satisfies ClinicMember);
+    // Constancia de que esta persona aceptó la invitación (la invitó un administrador; las reglas piden que ya sea miembro).
+    void setDoc(doc(collection(db, "clinicAccessLog")), {
+      ...construirRegistroAcceso({
+        clinicId: pendingInvite.clinicId,
+        accion: "acepto_invitacion",
+        actorUid: authUid,
+        actorCorreo: authEmail,
+        objetivoUid: authUid,
+        objetivoNombre: pendingInvite.nombre,
+        objetivoCorreo: pendingInvite.email,
+        rolNuevo: pendingInvite.role,
+      }),
+      en: serverTimestamp(),
+    }).catch((err) => console.error("No se pudo registrar la aceptación en la bitácora", err));
     // Todo colaborador que se une queda también dado de alta como recurso
     // (médico) en la Agenda, para que "el personal" y "los recursos de la
     // agenda" sean siempre la misma lista — el uid como id hace esto
@@ -1092,6 +1108,19 @@ type PatientDataContextValue = {
   membresiasDisponibles: MembresiaConClinica[];
   seleccionarClinica: (clinicId: string) => void;
   colaboradoresActivos: ClinicMember[];
+  /** Integrantes cuyo acceso se desactivó: ya no entran, pero su registro y su historial se conservan. */
+  colaboradoresInactivos: ClinicMember[];
+  /** Personas que pidieron unirse con el código de la clínica y esperan aprobación. */
+  solicitudesUnion: ClinicMember[];
+  /** Bitácora de accesos de esta clínica (solo la ve un administrador), lo más reciente primero. */
+  bitacoraAcceso: RegistroBitacoraAcceso[];
+  /** ¿Esta sesión es el dueño registrado de la clínica? (puede transferir la administración) */
+  esDuenoRegistrado: boolean;
+  desactivarColaborador: (memberId: string) => Promise<void>;
+  reactivarColaborador: (memberId: string) => Promise<void>;
+  aprobarSolicitudUnion: (memberId: string, rol: RolClinica) => Promise<void>;
+  rechazarSolicitudUnion: (memberId: string) => Promise<void>;
+  transferirAdministracion: (nuevoUid: string) => Promise<void>;
   invitacionesPendientes: ClinicInvite[];
   invitarColaborador: (data: { nombre: string; correo: string; whatsapp: string; rol: RolClinica }) => Promise<void>;
   eliminarInvitacion: (inviteId: string) => Promise<void>;
@@ -1496,7 +1525,11 @@ export function PatientDataProvider({
     return () => window.removeEventListener("beforeunload", handler);
   }, [cambiosSinGuardar]);
 
-  const [colaboradoresActivos, setColaboradoresActivos] = useState<ClinicMember[]>([]);
+  const [miembrosDeLaClinica, setMiembrosDeLaClinica] = useState<ClinicMember[]>([]);
+  const [bitacoraAcceso, setBitacoraAcceso] = useState<RegistroBitacoraAcceso[]>([]);
+  const colaboradoresActivos = miembrosDeLaClinica.filter((m) => m.status === "active");
+  const colaboradoresInactivos = miembrosDeLaClinica.filter((m) => m.status === "inactivo");
+  const solicitudesUnion = miembrosDeLaClinica.filter((m) => m.status === "pendiente");
   const [invitacionesPendientes, setInvitacionesPendientes] = useState<ClinicInvite[]>([]);
 
   useEffect(() => {
@@ -1508,13 +1541,27 @@ export function PatientDataProvider({
 
   useEffect(() => {
     if (!clinicUid || rol !== "admin") {
-      setColaboradoresActivos([]);
+      setMiembrosDeLaClinica([]);
       setInvitacionesPendientes([]);
+      setBitacoraAcceso([]);
       return;
     }
     const unsubMembers = onSnapshot(
       query(collection(db, "clinicMembers"), where("clinicId", "==", clinicUid)),
-      (snap) => setColaboradoresActivos(snap.docs.map((d) => d.data() as ClinicMember))
+      (snap) => setMiembrosDeLaClinica(snap.docs.map((d) => d.data() as ClinicMember))
+    );
+    // Sin orderBy a propósito (pediría un índice compuesto): se ordena aquí, lo más reciente primero.
+    const unsubBitacora = onSnapshot(
+      query(collection(db, "clinicAccessLog"), where("clinicId", "==", clinicUid)),
+      (snap) => {
+        const filas = snap.docs.map((d) => ({ ...(d.data() as RegistroBitacoraAcceso), id: d.id }));
+        const hora = (r: RegistroBitacoraAcceso) => {
+          const en = r.en as { toMillis?: () => number } | null | undefined;
+          return en?.toMillis ? en.toMillis() : Number.MAX_SAFE_INTEGER; // sin hora = escritura local recién hecha
+        };
+        setBitacoraAcceso(filas.sort((a, b) => hora(b) - hora(a)).slice(0, 200));
+      },
+      (err) => console.error("No se pudo leer la bitácora de accesos", err)
     );
     const unsubInvites = onSnapshot(
       query(
@@ -1527,6 +1574,7 @@ export function PatientDataProvider({
     return () => {
       unsubMembers();
       unsubInvites();
+      unsubBitacora();
     };
   }, [clinicUid, rol]);
 
@@ -3402,6 +3450,19 @@ export function PatientDataProvider({
     // pagos: la agenda no tiene efectos económicos. Un cargo por cancelación, si se quiere, es una acción explícita.
   };
 
+  /** Agrega al lote un registro de la bitácora de accesos (quién, qué, a quién y cuándo — la hora la pone el
+   * servidor). Va en el MISMO lote que el cambio, así nunca hay un cambio de acceso sin su constancia. */
+  const anotarAcceso = (
+    lote: WriteBatch,
+    datos: Omit<RegistroBitacoraAcceso, "id" | "en" | "clinicId" | "actorUid" | "actorCorreo">
+  ) => {
+    if (!clinicUid) return;
+    lote.set(doc(collection(db, "clinicAccessLog")), {
+      ...construirRegistroAcceso({ clinicId: clinicUid, actorUid: uid, actorCorreo: userEmail, ...datos }),
+      en: serverTimestamp(),
+    });
+  };
+
   const invitarColaborador = async (data: {
     nombre: string;
     correo: string;
@@ -3417,7 +3478,8 @@ export function PatientDataProvider({
     // aparte; agregar el correo después (actualizarCorreoInvitacion) migra
     // la invitación al id correcto para que sí se pueda reclamar.
     const inviteId = correo ? `${clinicUid}_${correo}` : `${clinicUid}_pendiente_${Date.now()}`;
-    await setDoc(doc(db, "clinicInvites", inviteId), {
+    const lote = writeBatch(db);
+    lote.set(doc(db, "clinicInvites", inviteId), {
       clinicId: clinicUid,
       nombreClinica: clinicInfo?.nombre || "",
       email: correo,
@@ -3426,6 +3488,8 @@ export function PatientDataProvider({
       role: data.rol,
       status: "pending",
     } satisfies ClinicInvite);
+    anotarAcceso(lote, { accion: "invito", objetivoNombre: data.nombre.trim(), objetivoCorreo: correo, rolNuevo: data.rol });
+    await lote.commit();
   };
 
   const eliminarInvitacion = async (inviteId: string) => {
@@ -3455,9 +3519,24 @@ export function PatientDataProvider({
     if (nuevoId !== inviteId) await deleteDoc(doc(db, "clinicInvites", inviteId));
   };
 
+  const miembroPorId = (memberId: string) => miembrosDeLaClinica.find((c) => `${c.clinicId}_${c.uid}` === memberId);
+
+  /** Borra por completo el registro del integrante (solo para quitar solicitudes o registros ya inactivos que no
+   * hacen falta). Para dejar de dar acceso a alguien sin perder su historial, usa `desactivarColaborador`. */
   const eliminarColaborador = async (memberId: string) => {
-    const miembro = colaboradoresActivos.find((c) => `${c.clinicId}_${c.uid}` === memberId);
-    await deleteDoc(doc(db, "clinicMembers", memberId));
+    const miembro = miembroPorId(memberId);
+    const lote = writeBatch(db);
+    lote.delete(doc(db, "clinicMembers", memberId));
+    if (miembro) {
+      anotarAcceso(lote, {
+        accion: "elimino",
+        objetivoUid: miembro.uid,
+        objetivoNombre: miembro.nombre,
+        objetivoCorreo: miembro.correo,
+        rolAnterior: miembro.role,
+      });
+    }
+    await lote.commit();
     if (miembro) {
       await deleteDoc(doc(db, `users/${miembro.clinicId}/recursos`, `ruid_${miembro.uid}`)).catch(() => {
         // El colaborador pudo no tener un recurso asociado (p. ej. si se creó antes de este cambio) — no es un error.
@@ -3465,10 +3544,65 @@ export function PatientDataProvider({
     }
   };
 
-  const actualizarRolColaborador = async (memberId: string, rol: RolClinica) => {
-    const miembro = colaboradoresActivos.find((c) => `${c.clinicId}_${c.uid}` === memberId);
+  /** Quita el acceso de inmediato pero conserva el registro: lo que esa persona firmó o capturó sigue siendo
+   * suyo en el historial, y se puede reactivar. */
+  const desactivarColaborador = async (memberId: string) => {
+    const miembro = miembroPorId(memberId);
+    if (!miembro || miembro.uid === clinicInfo?.ownerId) return;
+    const lote = writeBatch(db);
+    lote.update(doc(db, "clinicMembers", memberId), { status: "inactivo" });
+    anotarAcceso(lote, { accion: "desactivo", objetivoUid: miembro.uid, objetivoNombre: miembro.nombre, objetivoCorreo: miembro.correo, rolAnterior: miembro.role });
+    await lote.commit();
+  };
+
+  const reactivarColaborador = async (memberId: string) => {
+    const miembro = miembroPorId(memberId);
     if (!miembro) return;
-    await setDoc(doc(db, "clinicMembers", memberId), { ...miembro, role: rol }, { merge: true });
+    const lote = writeBatch(db);
+    lote.update(doc(db, "clinicMembers", memberId), { status: "active", aprobadoPorUid: uid, aprobadoEl: new Date().toISOString() });
+    anotarAcceso(lote, { accion: "reactivo", objetivoUid: miembro.uid, objetivoNombre: miembro.nombre, objetivoCorreo: miembro.correo, rolNuevo: miembro.role });
+    await lote.commit();
+  };
+
+  /** Una persona que pidió unirse con el código de la clínica queda "pendiente": el acceso empieza cuando un
+   * administrador la aprueba aquí, eligiendo su rol. */
+  const aprobarSolicitudUnion = async (memberId: string, rolAsignado: RolClinica) => {
+    const miembro = miembroPorId(memberId);
+    if (!miembro || miembro.status !== "pendiente") return;
+    const lote = writeBatch(db);
+    lote.update(doc(db, "clinicMembers", memberId), { status: "active", role: rolAsignado, aprobadoPorUid: uid, aprobadoEl: new Date().toISOString() });
+    anotarAcceso(lote, { accion: "aprobo", objetivoUid: miembro.uid, objetivoNombre: miembro.nombre, objetivoCorreo: miembro.correo, rolNuevo: rolAsignado });
+    await lote.commit();
+  };
+
+  const rechazarSolicitudUnion = async (memberId: string) => {
+    const miembro = miembroPorId(memberId);
+    if (!miembro || miembro.status !== "pendiente") return;
+    const lote = writeBatch(db);
+    lote.delete(doc(db, "clinicMembers", memberId));
+    anotarAcceso(lote, { accion: "rechazo", objetivoUid: miembro.uid, objetivoNombre: miembro.nombre, objetivoCorreo: miembro.correo });
+    await lote.commit();
+  };
+
+  /** El dueño registrado le pasa la administración a otro administrador activo. La clínica conserva su
+   * identidad (mismo id) y todos sus datos; solo cambia quién tiene el control de origen. */
+  const transferirAdministracion = async (nuevoUid: string) => {
+    if (!clinicUid || clinicInfo?.ownerId !== uid) return;
+    const nuevo = colaboradoresActivos.find((m) => m.uid === nuevoUid && m.role === "admin");
+    if (!nuevo) throw new Error("Solo se puede transferir a un administrador activo de la clínica.");
+    const lote = writeBatch(db);
+    lote.update(doc(db, "clinics", clinicUid), { ownerId: nuevoUid });
+    anotarAcceso(lote, { accion: "transfirio_administracion", objetivoUid: nuevoUid, objetivoNombre: nuevo.nombre, objetivoCorreo: nuevo.correo });
+    await lote.commit();
+  };
+
+  const actualizarRolColaborador = async (memberId: string, rol: RolClinica) => {
+    const miembro = miembroPorId(memberId);
+    if (!miembro || miembro.role === rol) return;
+    const lote = writeBatch(db);
+    lote.set(doc(db, "clinicMembers", memberId), { ...miembro, role: rol }, { merge: true });
+    anotarAcceso(lote, { accion: "cambio_rol", objetivoUid: miembro.uid, objetivoNombre: miembro.nombre, objetivoCorreo: miembro.correo, rolAnterior: miembro.role, rolNuevo: rol });
+    await lote.commit();
   };
 
   const actualizarWhatsappColaborador = async (memberId: string, whatsapp: string) => {
@@ -3749,6 +3883,15 @@ export function PatientDataProvider({
         membresiasDisponibles,
         seleccionarClinica,
         colaboradoresActivos,
+        colaboradoresInactivos,
+        solicitudesUnion,
+        bitacoraAcceso,
+        esDuenoRegistrado: !!uid && clinicInfo?.ownerId === uid,
+        desactivarColaborador,
+        reactivarColaborador,
+        aprobarSolicitudUnion,
+        rechazarSolicitudUnion,
+        transferirAdministracion,
         invitacionesPendientes,
         invitarColaborador,
         eliminarInvitacion,

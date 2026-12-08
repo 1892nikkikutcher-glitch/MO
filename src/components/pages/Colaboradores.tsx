@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
 import type { RolClinica, Recurso } from "@/lib/patientData";
+import { describirRegistroAcceso, etiquetaAccionAcceso, fechaDeRegistroAcceso } from "@/lib/bitacoraAcceso";
 import { descripcionRolClinica, etiquetaRolClinica } from "@/lib/permisosRol";
 import { manejarCambioNombre } from "@/lib/textoNombre";
 import { ETIQUETAS_DISPOSITIVO, type NombresDeDispositivos } from "@/lib/dispositivo";
@@ -153,6 +154,15 @@ export default function Colaboradores() {
     clinicInfo,
     setClinicInfo,
     colaboradoresActivos,
+    colaboradoresInactivos,
+    solicitudesUnion,
+    bitacoraAcceso,
+    esDuenoRegistrado,
+    desactivarColaborador,
+    reactivarColaborador,
+    aprobarSolicitudUnion,
+    rechazarSolicitudUnion,
+    transferirAdministracion,
     invitacionesPendientes,
     recursos,
     actualizarRecursosVisiblesColaborador,
@@ -185,12 +195,17 @@ export default function Colaboradores() {
     memberId: string;
     nombre: string;
     correo: string;
+    accion: "desactivar" | "eliminar";
   } | null>(null);
+  const [nuevoDuenoUid, setNuevoDuenoUid] = useState("");
+  const [confirmandoTransferencia, setConfirmandoTransferencia] = useState(false);
+  const [errorTransferencia, setErrorTransferencia] = useState("");
+  const [rolAlAprobar, setRolAlAprobar] = useState<Record<string, RolClinica>>({});
 
   if (miRol !== "admin") {
     return (
       <div className="rounded-2xl border border-edge/10 bg-surface p-10 text-center text-sm text-ink/50">
-        Solo el dueño de la clínica puede administrar colaboradores.
+        Solo un administrador de la clínica puede administrar colaboradores.
       </div>
     );
   }
@@ -440,13 +455,13 @@ export default function Colaboradores() {
                   <th className="px-6 py-3 font-medium">WhatsApp</th>
                   <th className="px-6 py-3 font-medium">Rol</th>
                   <th className="px-6 py-3 font-medium">Calendarios que ve</th>
-                  <th className="px-6 py-3 text-right font-medium">Quitar</th>
+                  <th className="px-6 py-3 text-right font-medium">Acceso</th>
                 </tr>
               </thead>
               <tbody>
                 {colaboradoresActivos.map((c) => {
                   const memberId = `${c.clinicId}_${c.uid}`;
-                  const esUnoMismo = c.clinicId === c.uid;
+                  const esUnoMismo = c.uid === clinicInfo?.ownerId;
                   return (
                     <tr key={memberId} className="border-b border-edge/5 last:border-0">
                       <td className="px-6 py-3">
@@ -481,7 +496,7 @@ export default function Colaboradores() {
                       </td>
                       <td className="px-6 py-3">
                         {esUnoMismo ? (
-                          <span className="text-xs text-ink/40">Todos (eres el dueño)</span>
+                          <span className="text-xs text-ink/40">Todos (dueño de la clínica)</span>
                         ) : (
                           <RecursosVisiblesCell
                             recursos={recursos}
@@ -494,11 +509,11 @@ export default function Colaboradores() {
                         {!esUnoMismo && (
                           <button
                             onClick={() =>
-                              setColaboradorAEliminar({ memberId, nombre: c.nombre || c.correo, correo: c.correo })
+                              setColaboradorAEliminar({ memberId, nombre: c.nombre || c.correo, correo: c.correo, accion: "desactivar" })
                             }
                             className="text-xs font-semibold text-danger hover:text-danger"
                           >
-                            Eliminar
+                            Desactivar
                           </button>
                         )}
                       </td>
@@ -511,13 +526,186 @@ export default function Colaboradores() {
         )}
       </div>
 
+      {solicitudesUnion.length > 0 && (
+        <div>
+          <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-ink/60">Solicitudes para unirse</h3>
+          <p className="mb-2 text-xs text-ink/50">
+            Estas personas escribieron el código de tu clínica. No tienen ningún acceso hasta que apruebes su solicitud y
+            elijas su rol.
+          </p>
+          <div className="space-y-2">
+            {solicitudesUnion.map((c) => {
+              const memberId = `${c.clinicId}_${c.uid}`;
+              const rolElegido = rolAlAprobar[memberId] ?? "colaborador";
+              return (
+                <div key={memberId} className="flex flex-col gap-3 rounded-xl border border-warning/30 bg-warning/5 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <span className="font-medium text-ink">{c.nombre || "Sin nombre"}</span>{" "}
+                    <span className="text-ink/50">{c.correo}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={rolElegido}
+                      onChange={(e) => setRolAlAprobar((prev) => ({ ...prev, [memberId]: e.target.value as RolClinica }))}
+                      className="rounded-md border border-edge/10 bg-field px-2 py-1 text-xs text-ink"
+                    >
+                      <option value="colaborador">{etiquetaRolClinica.colaborador}</option>
+                      <option value="odontologo">{etiquetaRolClinica.odontologo}</option>
+                      <option value="admin">{etiquetaRolClinica.admin}</option>
+                    </select>
+                    <button
+                      onClick={() => aprobarSolicitudUnion(memberId, rolElegido)}
+                      className="rounded-lg border border-success/40 px-3 py-1.5 text-xs font-semibold text-success hover:bg-success/10"
+                    >
+                      Aprobar
+                    </button>
+                    <button onClick={() => rechazarSolicitudUnion(memberId)} className="text-xs font-semibold text-danger">
+                      Rechazar
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {colaboradoresInactivos.length > 0 && (
+        <div>
+          <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-ink/60">Accesos desactivados</h3>
+          <p className="mb-2 text-xs text-ink/50">
+            No pueden entrar. Su historial (notas firmadas, registros capturados) sigue disponible para el equipo.
+          </p>
+          <div className="space-y-2">
+            {colaboradoresInactivos.map((c) => {
+              const memberId = `${c.clinicId}_${c.uid}`;
+              return (
+                <div key={memberId} className="flex flex-col gap-2 rounded-xl border border-edge/10 bg-surface p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <span className="font-medium text-ink/70">{c.nombre || "Sin nombre"}</span>{" "}
+                    <span className="text-ink/40">
+                      {c.correo} · {etiquetaRolClinica[c.role] ?? c.role}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <button onClick={() => reactivarColaborador(memberId)} className="text-xs font-semibold text-accent">
+                      Reactivar
+                    </button>
+                    <button
+                      onClick={() => setColaboradorAEliminar({ memberId, nombre: c.nombre || c.correo, correo: c.correo, accion: "eliminar" })}
+                      className="text-xs font-semibold text-danger"
+                    >
+                      Eliminar registro
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {esDuenoRegistrado && (
+        <div className="space-y-3 rounded-2xl border border-edge/10 bg-surface p-6">
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-ink/60">Transferir la administración</h3>
+          <p className="text-xs text-ink/50">
+            Si cambia quien dirige la clínica, pásale la administración a otro administrador. La clínica conserva todo:
+            pacientes, citas, expedientes, documentos y pagos. Tú sigues dentro como administrador, y después otro
+            administrador puede desactivarte si ya no debes tener acceso.
+          </p>
+          {colaboradoresActivos.filter((c) => c.role === "admin" && c.uid !== clinicInfo?.ownerId).length === 0 ? (
+            <p className="text-xs text-ink/40">Primero invita a la persona con el rol Administrador.</p>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              <select
+                value={nuevoDuenoUid}
+                onChange={(e) => {
+                  setNuevoDuenoUid(e.target.value);
+                  setErrorTransferencia("");
+                }}
+                className={`${inputClass} max-w-xs`}
+              >
+                <option value="">Elige al nuevo administrador…</option>
+                {colaboradoresActivos
+                  .filter((c) => c.role === "admin" && c.uid !== clinicInfo?.ownerId)
+                  .map((c) => (
+                    <option key={c.uid} value={c.uid}>
+                      {c.nombre || c.correo}
+                    </option>
+                  ))}
+              </select>
+              <button
+                onClick={() => setConfirmandoTransferencia(true)}
+                disabled={!nuevoDuenoUid}
+                className="rounded-lg border border-accent/60 bg-accent/15 px-4 py-2 text-sm font-semibold text-accent disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Transferir
+              </button>
+            </div>
+          )}
+          {errorTransferencia && <p className="text-xs text-danger">{errorTransferencia}</p>}
+        </div>
+      )}
+
+      <details className="rounded-2xl border border-edge/10 bg-surface p-6">
+        <summary className="cursor-pointer text-sm font-semibold uppercase tracking-wide text-ink/60">
+          Bitácora de accesos ({bitacoraAcceso.length})
+        </summary>
+        <p className="mt-3 text-xs text-ink/50">
+          Quién invitó, aprobó, cambió o desactivó el acceso de alguien, y cuándo. Solo la ven los administradores y nadie
+          puede editarla ni borrarla.
+        </p>
+        {bitacoraAcceso.length === 0 ? (
+          <p className="mt-3 text-xs text-ink/40">Todavía no hay movimientos.</p>
+        ) : (
+          <ul className="mt-3 max-h-72 space-y-2 overflow-y-auto text-xs">
+            {bitacoraAcceso.slice(0, 60).map((r, i) => {
+              const fecha = fechaDeRegistroAcceso(r.en);
+              return (
+                <li key={r.id ?? i} className="rounded-lg border border-edge/10 px-3 py-2">
+                  <span className="mr-2 rounded bg-accent/10 px-1.5 py-0.5 font-semibold text-accent">{etiquetaAccionAcceso[r.accion] ?? r.accion}</span>
+                  <span className="text-ink/80">{describirRegistroAcceso(r)}</span>
+                  <span className="ml-2 text-ink/40">
+                    {fecha ? fecha.toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" }) : "ahora"}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </details>
+
+      {confirmandoTransferencia && (
+        <ConfirmarEliminar
+          titulo="¿Transferir la administración?"
+          mensaje={`${colaboradoresActivos.find((c) => c.uid === nuevoDuenoUid)?.nombre || "Esa persona"} pasará a ser la dueña registrada de la clínica. La clínica conserva todos sus datos. Tú seguirás como administrador hasta que alguien te desactive.`}
+          confirmLabel="Transferir"
+          onCancel={() => setConfirmandoTransferencia(false)}
+          onConfirm={async () => {
+            setConfirmandoTransferencia(false);
+            try {
+              await transferirAdministracion(nuevoDuenoUid);
+              setNuevoDuenoUid("");
+            } catch (e) {
+              setErrorTransferencia(e instanceof Error ? e.message : "No se pudo transferir la administración.");
+            }
+          }}
+        />
+      )}
+
       {colaboradorAEliminar && (
         <ConfirmarEliminar
-          titulo="¿Quitar a este colaborador?"
-          mensaje={`${colaboradorAEliminar.nombre} (${colaboradorAEliminar.correo}) perderá acceso a la clínica de inmediato. Esta acción no se puede deshacer.`}
+          titulo={colaboradorAEliminar.accion === "desactivar" ? "¿Desactivar el acceso de esta persona?" : "¿Eliminar este registro?"}
+          mensaje={
+            colaboradorAEliminar.accion === "desactivar"
+              ? `${colaboradorAEliminar.nombre} (${colaboradorAEliminar.correo}) perderá el acceso a la clínica de inmediato. Lo que firmó o capturó se conserva a su nombre en el historial, y puedes reactivarla cuando quieras.`
+              : `Se borra el registro de ${colaboradorAEliminar.nombre} (${colaboradorAEliminar.correo}). Lo que firmó o capturó se conserva en el historial, pero esta acción no se puede deshacer.`
+          }
+          confirmLabel={colaboradorAEliminar.accion === "desactivar" ? "Desactivar" : "Eliminar"}
           onCancel={() => setColaboradorAEliminar(null)}
           onConfirm={() => {
-            eliminarColaborador(colaboradorAEliminar.memberId);
+            if (colaboradorAEliminar.accion === "desactivar") desactivarColaborador(colaboradorAEliminar.memberId);
+            else eliminarColaborador(colaboradorAEliminar.memberId);
             setColaboradorAEliminar(null);
           }}
         />

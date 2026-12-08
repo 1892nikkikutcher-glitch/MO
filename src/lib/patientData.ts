@@ -582,7 +582,11 @@ export function pruebaVencida(suscripcion: Pick<SuscripcionPlan, "planActivo" | 
 /** "odontologo" = Cirujano dentista: atiende y edita, pero no elimina ni ve finanzas (ver permisosRol.ts). */
 export type RolClinica = "admin" | "colaborador" | "odontologo";
 
-/** Documento `clinics/{clinicId}` — clinicId es el uid del dueño. */
+export type EstadoMiembro = "active" | "pendiente" | "inactivo";
+
+/** Documento `clinics/{clinicId}`. El id de la clínica es una cadena estable que no cambia nunca (en las clínicas
+ * que ya existían coincide con el uid de su fundador, y así se queda): lo que cambia es `ownerId`, el dueño
+ * registrado, que se puede transferir a otro administrador sin tocar citas, expedientes, documentos ni pagos. */
 export type ClinicInfo = {
   ownerId: string;
   nombre: string;
@@ -664,7 +668,12 @@ export type ClinicMember = {
   correo: string;
   whatsapp?: string;
   role: RolClinica;
-  status: "active";
+  /** `active` entra y trabaja; `pendiente` pidió unirse con el código de la clínica y espera la aprobación de un
+   * administrador; `inactivo` ya no tiene acceso pero su registro (y todo lo que firmó o capturó) se conserva. */
+  status: EstadoMiembro;
+  /** Quién aprobó o activó este acceso y cuándo (ISO). Solo informativo: la verdad está en `clinicAccessLog`. */
+  aprobadoPorUid?: string;
+  aprobadoEl?: string;
   /** Ausente o vacío = sin restricción, ve todos los recursos/calendarios
    * de la Agenda. Con al menos un id de recurso (médico o unidad), limita
    * qué citas puede ver/editar este colaborador — ver firestore.rules. */

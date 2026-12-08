@@ -4,8 +4,14 @@ service firebase.storage {
 
     // Quién es quién en una clínica (la misma colección clinicMembers que usa firestore.rules; el
     // dueño de la clínica es quien tiene uid == clinicId).
+    //
+    // El dueño es quien tiene uid == clinicId SOLO mientras siga siendo el dueño registrado de la clínica
+    // (`clinics/{id}.ownerId`): al transferir la administración, el dueño anterior pierde ese acceso de
+    // origen y se rige por su membresía como cualquier otra persona.
     function esDuenoDeClinica(clinicId) {
-      return request.auth != null && request.auth.uid == clinicId;
+      return request.auth != null && request.auth.uid == clinicId
+        && (!firestore.exists(/databases/(default)/documents/clinics/$(clinicId))
+            || firestore.get(/databases/(default)/documents/clinics/$(clinicId)).data.ownerId == request.auth.uid);
     }
     function miembro(clinicId) {
       return firestore.get(/databases/(default)/documents/clinicMembers/$(clinicId + '_' + request.auth.uid));
@@ -33,7 +39,7 @@ service firebase.storage {
     // Firma de acuse de recepción de una devolución de pago (ver
     // firmaRecepcionDevolucion.ts) — mismo criterio que fotos/** arriba.
     match /users/{clinicId}/pacientes/{patientId}/devoluciones/{devolucionId}/{allPaths=**} {
-      allow read, write: if request.auth != null && request.auth.uid == clinicId;
+      allow read, write: if esAdministrador(clinicId);
     }
 
     // MO CONECTA — los archivos de una interconsulta viven en

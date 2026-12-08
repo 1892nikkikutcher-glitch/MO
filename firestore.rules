@@ -86,8 +86,22 @@ service cloud.firestore {
     // en todas las profundidades de sus colecciones. Se conserva intacta: todos los
     // módulos existentes (agenda, expediente, odontograma, presupuestos, pagos, etc.)
     // siguen dependiendo de ella hasta que se migren a la capa multi-clínica.
+    //
+    // CAMBIO (identidad de clínica): ese acceso total solo lo conserva quien SIGUE siendo el dueño registrado de la
+    // clínica (`clinics/{userId}.ownerId`), más los datos personales de cada profesional (contactosColegas,
+    // preferenciasConecta), que son suyos pase lo que pase con la clínica. Antes el primer dueño conservaba para
+    // siempre el control de `users/{su uid}/**` aunque la administración pasara a otra persona. Cuando la
+    // administración se transfiere (ver `clinics` abajo), el equipo se rige solo por `clinicMembers`.
+    function esPropietarioVigente(clinicId) {
+      return signedIn() && request.auth.uid == clinicId
+        && (!exists(/databases/$(database)/documents/clinics/$(clinicId))
+            || get(/databases/$(database)/documents/clinics/$(clinicId)).data.ownerId == request.auth.uid);
+    }
+    function esRutaPersonal() {
+      return string(request.path).matches('.*/documents/users/[^/]+/(contactosColegas|preferenciasConecta)(/.*)?');
+    }
     match /users/{userId}/{allPaths=**} {
-      allow read: if signedIn() && request.auth.uid == userId;
+      allow read: if signedIn() && request.auth.uid == userId && (esRutaPersonal() || esPropietarioVigente(userId));
       // DESPLEGADO (v3 §9): sin esta condición extra, el candado de
       // escritura de las coincidencias específicas de más abajo no
       // protegería nada contra el propio dueño de la cuenta — este
@@ -99,6 +113,7 @@ service cloud.firestore {
       // nada de verdad — pero la regla ya está viva, lista para cuando
       // exista el primer documento migrado.
       allow write: if signedIn() && request.auth.uid == userId
+        && (esRutaPersonal() || esPropietarioVigente(userId))
         && !esRutaNotaEvolucion()
         && (!esRutaClinicaCompartible(allPaths) || escrituraClinicaLocalPermitida(userId, allPaths[1]));
     }
@@ -204,13 +219,43 @@ service cloud.firestore {
       // La cortesía (acceso sin pagar) solo la otorga el Panel de administrador (Admin SDK, que
       // ignora estas reglas): ni el dueño ni un admin de la clínica pueden dársela a sí mismos.
       // Lo mismo el año gratis y los referidos: los otorga el servidor (rutas /api/cuenta/*).
-      // `ownerId` tampoco se cambia desde aquí: antes cualquier administrador podía ponerse como dueño.
+      // `ownerId` (el dueño registrado, con control total) solo lo cambia el dueño actual, y solo para pasárselo a
+      // alguien que ya es administrador activo de la misma clínica ("transferir la administración"). El id de la
+      // clínica no cambia: citas, expedientes, documentos y pagos se quedan donde están. Antes cualquier
+      // administrador podía ponerse como dueño.
+      function cambiaElDuenoRegistrado() {
+        return request.resource.data.diff(resource.data).affectedKeys().hasAny(['ownerId']);
+      }
+      function nuevoDuenoEsAdministradorActivo() {
+        let nuevo = clinicId + '_' + request.resource.data.ownerId;
+        return exists(/databases/$(database)/documents/clinicMembers/$(nuevo))
+          && get(/databases/$(database)/documents/clinicMembers/$(nuevo)).data.role == 'admin'
+          && get(/databases/$(database)/documents/clinicMembers/$(nuevo)).data.status == 'active';
+      }
       allow update: if (isClinicAdmin(clinicId)
         || (signedIn() && resource.data.ownerId == request.auth.uid))
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(camposSoloServidor())
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ownerId']);
-      allow delete: if isClinicAdmin(clinicId)
-        || (signedIn() && resource.data.ownerId == request.auth.uid);
+        && (!cambiaElDuenoRegistrado()
+            || (signedIn() && resource.data.ownerId == request.auth.uid && nuevoDuenoEsAdministradorActivo()));
+      // Borrar la clínica entera solo le toca al dueño registrado (nunca a un administrador cualquiera: sin el
+      // documento, el control total del dueño anterior se reactivaría).
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
+    // BITÁCORA DE ACCESOS: quién aprobó, cambió o revocó el acceso de alguien, cuándo y en qué clínica. Solo se
+    // agregan registros (nadie los edita ni los borra) y solo los lee el administrador de esa clínica. El que actúa
+    // y la hora no se pueden inventar: `actorUid` es el de la sesión y `en` es el reloj del servidor.
+    match /clinicAccessLog/{id} {
+      allow read: if isClinicAdmin(resource.data.clinicId);
+      allow create: if signedIn()
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.en == request.time
+        && (isClinicAdmin(request.resource.data.clinicId)
+            // quien acepta una invitación deja constancia de que la aceptó (ya es miembro activo en ese momento)
+            || (isActiveMember(request.resource.data.clinicId)
+                && request.resource.data.accion == 'acepto_invitacion'
+                && request.resource.data.objetivoUid == request.auth.uid));
+      allow update, delete: if false;
     }
 
     match /clinicMembers/{memberId} {
