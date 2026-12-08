@@ -204,9 +204,11 @@ service cloud.firestore {
       // La cortesía (acceso sin pagar) solo la otorga el Panel de administrador (Admin SDK, que
       // ignora estas reglas): ni el dueño ni un admin de la clínica pueden dársela a sí mismos.
       // Lo mismo el año gratis y los referidos: los otorga el servidor (rutas /api/cuenta/*).
+      // `ownerId` tampoco se cambia desde aquí: antes cualquier administrador podía ponerse como dueño.
       allow update: if (isClinicAdmin(clinicId)
         || (signedIn() && resource.data.ownerId == request.auth.uid))
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(camposSoloServidor());
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(camposSoloServidor())
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ownerId']);
       allow delete: if isClinicAdmin(clinicId)
         || (signedIn() && resource.data.ownerId == request.auth.uid);
     }
@@ -234,21 +236,32 @@ service cloud.firestore {
       // "reclama" el lugar que el dueño le dejó. El rol viene del invite
       // (creado solo por un admin existente), nunca de lo que el invitado
       // decida escribir, así que esto no permite auto-otorgarse admin.
+      // Quien se auto-crea la membresía (dueño recién creado o invitado) nunca decide a qué clínica pertenece el
+      // documento ni sus límites: `clinicId` debe coincidir con el id, el estado es 'active' y no puede traer
+      // `recursosVisibles` (el límite de calendarios lo pone solo un administrador).
+      function membresiaPropiaBienFormada(clinicId) {
+        return request.resource.data.clinicId == clinicId
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.status == 'active'
+          && !request.resource.data.keys().hasAny(['recursosVisibles']);
+      }
       allow create: if isClinicAdmin(memberId.split('_')[0])
         || (signedIn()
             && memberId == memberId.split('_')[0] + '_' + request.auth.uid
             && request.resource.data.role == 'admin'
+            && membresiaPropiaBienFormada(memberId.split('_')[0])
             && get(/databases/$(database)/documents/clinics/$(memberId.split('_')[0])).data.ownerId == request.auth.uid)
         || (signedIn()
             && memberId == memberId.split('_')[0] + '_' + request.auth.uid
-            && request.resource.data.uid == request.auth.uid
+            && membresiaPropiaBienFormada(memberId.split('_')[0])
             && existsClaimableInvite(memberId.split('_')[0], request.resource.data.role));
       // Un admin puede modificar cualquier membresía de su clínica.
-      // El propio invitado solo puede aceptar (cambiar status), nunca su rol.
+      // La propia persona solo puede cambiar sus datos de contacto (nombre, WhatsApp, correo): nunca su rol,
+      // su estado ni el límite de calendarios (`recursosVisibles`) — antes un colaborador limitado podía
+      // quitarse la restricción editando su propio documento.
       allow update: if isClinicAdmin(memberId.split('_')[0])
         || (memberId.split('_')[1] == request.auth.uid
-            && request.resource.data.role == resource.data.role
-            && request.resource.data.status == 'active');
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'whatsapp', 'correo']));
       allow delete: if isClinicAdmin(memberId.split('_')[0]);
     }
 
