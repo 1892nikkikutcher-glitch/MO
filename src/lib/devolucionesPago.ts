@@ -24,6 +24,7 @@ import type {
   Pago,
   RelacionReceptorDevolucion,
 } from "./patientData";
+import { rutaDatosClinica } from "@/lib/clinicaId";
 
 export type DisponibleDevolucion = {
   montoOriginal: number;
@@ -284,12 +285,12 @@ export async function completarDevolucion(
   patientName: string
 ): Promise<{ devolucion: DevolucionPago; idempotente: boolean }> {
   const fechaISO = new Date().toISOString();
-  const base = `users/${clinicUid}/pacientes/${input.patientId}`;
+  const base = `${rutaDatosClinica(clinicUid)}/pacientes/${input.patientId}`;
   const pagoRef = doc(db, `${base}/pagos/${input.pagoOrigenId}`);
   const resumenRef = doc(db, `${base}/devolucionesResumen/${input.pagoOrigenId}`);
   const devolucionRef = doc(db, `${base}/devoluciones/${devolucionId}`);
-  const finanzasRef = doc(db, `users/${clinicUid}/config/finanzas`);
-  const logRef = doc(db, `users/${clinicUid}/devolucionesLog/${devolucionId}-completada`);
+  const finanzasRef = doc(db, `${rutaDatosClinica(clinicUid)}/config/finanzas`);
+  const logRef = doc(db, `${rutaDatosClinica(clinicUid)}/devolucionesLog/${devolucionId}-completada`);
 
   let resultado!: { devolucion: DevolucionPago; idempotente: boolean };
 
@@ -364,7 +365,7 @@ export async function cancelarDevolucionBorrador(
   devolucionId: string,
   canceladoPorUid: string
 ): Promise<void> {
-  const ref = doc(db, `users/${clinicUid}/pacientes/${patientId}/devoluciones/${devolucionId}`);
+  const ref = doc(db, `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/devoluciones/${devolucionId}`);
   await updateDoc(ref, { estado: "cancelada", canceladoEn: new Date().toISOString(), canceladoPorUid });
 }
 
@@ -381,7 +382,7 @@ export async function registrarCorreccionDevolucion(
   correccion: { motivo: string; montoRegresado?: number },
   registradaPorUid: string
 ): Promise<void> {
-  const ref = doc(db, `users/${clinicUid}/pacientes/${patientId}/devoluciones/${devolucionId}`);
+  const ref = doc(db, `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/devoluciones/${devolucionId}`);
   const registradaEn = new Date().toISOString();
   const correccionData: NonNullable<DevolucionPago["correccion"]> = {
     motivo: correccion.motivo,

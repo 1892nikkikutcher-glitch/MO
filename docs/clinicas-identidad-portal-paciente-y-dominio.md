@@ -35,16 +35,82 @@ Fecha: 2026-12-08. Alcance de esta etapa: **solo desarrollo y emulador**; no se 
 6. Cambio de administrador: los mismos datos y autoría los ve el nuevo administrador; el anterior queda fuera (conserva solo sus datos personales de Conecta).
 7. Agenda, presupuestos y pagos existentes siguen funcionando para quien ya los usaba.
 
-## 2. No hace falta migrar datos
+## 2. Identificador independiente de la clínica (etapas)
 
-El **id de la clínica no cambia**: sigue siendo el uid de quien la fundó y los datos siguen en `users/{clinicId}/…`.
-Lo que cambió es *quién tiene autoridad* (`ownerId` transferible, `clinicMembers`), no *dónde viven* los datos. Por eso
-citas, expedientes, presupuestos y pagos existentes siguen en su sitio y la autoría (`creadoPorUid`) no se toca.
-Las clínicas actuales funcionan tal cual: sin campos nuevos en sus integrantes, el comportamiento es el de siempre
-(lo clínico se ve, los cobros no, sin casos asignados).
+**Decisión:** el id de la clínica deja de ser el uid de su fundador *solo para las clínicas nuevas*; las existentes
+conservan el suyo. Nada se copia ni se migra. La colección `users` guarda "datos de una clínica" bajo cualquier id
+(`users/{clinicId}/…`), y las reglas ya resuelven el acceso por `clinicMembers`, así que una clínica con id aleatorio
+funciona con las mismas rutas y las mismas reglas.
+
+| Generación | `clinics/{id}` | Datos | Permisos |
+|---|---|---|---|
+| Heredada | `id == uid` del fundador | `users/{id}/…` | membresía vigente + `ownerId` |
+| Independiente (nuevas) | id aleatorio de 20 caracteres, sin guion bajo | `users/{id}/…` | membresía vigente + `ownerId` |
+
+Capa de compatibilidad: `src/lib/clinicaId.ts`.
+- `rutaDatosClinica(id)` es el único lugar que decide dónde viven los datos de una clínica (hoy `users/{id}` para las
+  dos generaciones). El campo `ubicacionDatos` de `clinics/{id}` está **reservado** para fijar otra ubicación por clínica
+  si algún día se mueve; hoy nada lo escribe.
+- `generarIdClinica()`, `esIdClinicaValido()` y `usaIdClinicaIndependiente()` (bandera
+  `NEXT_PUBLIC_CLINICAS_ID_INDEPENDIENTE=1`, **apagada por defecto**).
+- Operaciones de la cuenta del titular en el servidor (año gratis, referidos, WhatsApp de contacto) ya no suponen
+  `clinics/{uid}`: usan `clinicaDelTitular(uid)` (`src/lib/clinicaTitularServer.ts`).
+- La creación de la clínica propia es idempotente por persona (una sola en vuelo) y reutiliza la que ya sea suya antes
+  de crear otra. *Esto salió de una prueba real: sin esa guardia, la resolución de sesión corrida dos veces dejó dos
+  clínicas vacías para la misma persona.*
+
+### Etapas
+
+| Etapa | Qué | Estado |
+|---|---|---|
+| 1 | Clínicas nuevas con id independiente (bandera), rutas de datos por `rutaDatosClinica`, cuenta del titular en servidor | **Hecha en la rama, apagada por defecto** |
+| 2 | Encender la bandera en Vercel | **Pendiente**: solo después de publicar reglas y de que el usuario lo autorice |
+| 3 | Reubicar una clínica heredada a un id independiente (opcional) | **No necesaria**; si se quisiera, ver abajo |
+
+Referencias a rutas, agrupadas por módulo (todas pasan ya por `rutaDatosClinica`, salvo lo personal):
+
+| Módulo | Dónde |
+|---|---|
+| Pacientes, agenda, expedientes, notas firmadas, presupuestos, pagos, documentos | `PatientDataContext.tsx` (65 rutas), `Agenda.tsx`, `notas`/`firmaPacienteNota.ts` |
+| Adjuntos (fotos, firmas) | `fotosPaciente.ts`, `firmaPacienteNota.ts`, `firmaRecepcionDevolucion.ts` y `storage.rules` (`users/{clinicId}/pacientes/…`) |
+| Devoluciones y Papelera | `devolucionesPago.ts`, `papeleraFirestore.ts`, `Papelera.tsx` |
+| Identidad del médico | `medicoAdministrador.ts`, `migracionIdentidadDoctor.ts` |
+| Conecta (calendarios, interconsultas) | `conectaCalendarios.ts`, `conectaInterconsultas.ts` (servidor) |
+| **Personal, NO es de la clínica** (siempre `users/{uid}`) | `ContactosColegas.tsx`, `useNovedadesConecta.ts` |
+
+**Si algún día hiciera falta copiar datos** (reubicar una clínica heredada): fuente de verdad = la ubicación heredada
+hasta el corte; la copia es solo de lectura y se verifica con conteos por colección, referencias (`patientId`, `citaId`)
+y adjuntos (existencia y tamaño en Storage); el corte es un solo cambio de `clinics/{id}.ubicacionDatos`, y revertir es
+quitar ese campo (la ubicación heredada nunca se borra hasta confirmar). Hoy no se necesita porque el id nuevo solo
+aplica a clínicas que nacen vacías.
+
+### Compatibilidad con lo existente
+Las clínicas actuales funcionan tal cual: sin campos nuevos, el comportamiento es el de siempre (lo clínico se ve, los
+cobros no, sin casos asignados). Autoría (`creadoPorUid`) y fechas no se tocan.
 
 Para publicar: reglas primero (`firestore.rules` y `storage.rules`, proyecto `studio-6139822035-f2e85`), **después** el
 código; si el código sale antes, desactivar integrantes, invitar o la bitácora fallarían en producción.
+
+## 2b. Qué se verificó, por servicio
+
+| Servicio | Cómo | Resultado |
+|---|---|---|
+| Firestore (reglas) | emulador, 30+ pruebas de regresión con cuentas ficticias (`src/lib/__tests__/rules/`) | pasan |
+| Storage (reglas) | mismas suites (fotos: equipo, especialista por caso, `permisoClinico`, baja) | pasan |
+| Servidor (Admin SDK) | integración contra el emulador: recibos, facturación, unirse a una clínica, cuenta del titular | pasan |
+| Aplicación completa | emuladores + app local con la bandera encendida: cuenta nueva → una clínica con id propio, catálogo en su ruta, año gratis y WhatsApp guardados en ella | verificado a mano |
+| **No verificado** | Stripe (checkout/webhook) y timbrado real: se verificó solo la autorización, no el pago ni el PAC; producción: nada | pendiente |
+
+### Hallazgos que quedan abiertos
+- **La bitácora de accesos la escribe el cliente** en el mismo lote que el cambio. Las reglas exigen que el actor y la
+  hora sean verdaderos, pero no pueden obligar a que el registro exista: un administrador que escribiera directo a
+  `clinicMembers` podría omitirlo. Hacerla infalsificable requiere mover esos cambios a rutas de servidor.
+- **El documento del paciente mezcla datos operativos y sensibles** (`datosFiscales`, estudio socioeconómico,
+  comportamiento): Firestore no filtra campos, así que recepción los lee junto con el teléfono. Para exponerle solo lo
+  operativo hay que mover esos campos a una subcolección (`pacientes/{id}/datosReservados/…`) con su propia regla; es
+  una migración de datos y queda como etapa aparte.
+- `config/finanzas` y `config/saldosPendientes` los lee cualquier integrante activo (ya era así).
+- Facturación y suscripción son solo del administrador activo; recibos los comparte quien puede cobrar.
 
 ## 3. Portal del paciente (fase 2, solo diseño; no se construyó)
 

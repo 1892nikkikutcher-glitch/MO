@@ -13,6 +13,7 @@ import {
   type EntradaPapelera,
   type GrupoLote,
 } from "@/lib/papelera";
+import { rutaDatosClinica } from "@/lib/clinicaId";
 
 const inputClass =
   "w-full rounded-lg border border-edge/10 bg-field px-3 py-2 text-sm text-ink outline-none focus:border-accent/60";
@@ -43,7 +44,7 @@ export default function Papelera() {
   useEffect(() => {
     if (!clinicUid || !puedeVerFinanzas) return;
     setCargando(true);
-    const q = query(collection(db, `users/${clinicUid}/papelera`), orderBy("eliminadoEl", "desc"), limit(limite));
+    const q = query(collection(db, `${rutaDatosClinica(clinicUid)}/papelera`), orderBy("eliminadoEl", "desc"), limit(limite));
     return onSnapshot(
       q,
       (snap) => {

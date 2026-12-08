@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verificarSesion } from "@/lib/adminAuth";
-import { dbAdmin } from "@/lib/firebaseAdmin";
+import { clinicaDelTitular } from "@/lib/clinicaTitularServer";
 import { normalizarWhatsappMx } from "@/lib/avisoAnioGratis";
 import type { ClinicInfo } from "@/lib/patientData";
 
@@ -15,10 +15,10 @@ export async function POST(req: NextRequest) {
   if (!whatsapp) return NextResponse.json({ error: "Escribe un número de WhatsApp de 10 dígitos." }, { status: 400 });
 
   try {
-    const ref = dbAdmin.collection("clinics").doc(sesion.uid);
-    const snap = await ref.get();
-    if (!snap.exists) return NextResponse.json({ ok: true, guardado: false });
-    const clinic = snap.data() as ClinicInfo;
+    const titular = await clinicaDelTitular(sesion.uid);
+    if (!titular) return NextResponse.json({ ok: true, guardado: false });
+    const ref = titular.ref;
+    const clinic = (await ref.get()).data() as ClinicInfo;
     if (clinic.ownerId !== sesion.uid) return NextResponse.json({ ok: true, guardado: false });
     if (clinic.whatsappContacto) return NextResponse.json({ ok: true, guardado: false });
     await ref.set({ whatsappContacto: whatsapp } satisfies Partial<ClinicInfo>, { merge: true });

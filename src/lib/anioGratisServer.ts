@@ -1,5 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { dbAdmin } from "./firebaseAdmin";
+import { clinicaDelTitular } from "./clinicaTitularServer";
 import { CAMPANA_ANIO_GRATIS, REFERIDOS } from "./planesConfig";
 import {
   aplicaBeneficioDeLanzamiento,
@@ -59,8 +60,10 @@ export async function reclamarAnioGratis(
   uid: string,
   tipoDeclarado?: TipoCuenta
 ): Promise<{ estado: ResultadoReclamo; anioGratisHasta?: string }> {
-  const clinicRef = dbAdmin.collection("clinics").doc(uid);
-  const suscripcionRef = dbAdmin.collection("users").doc(uid).collection("config").doc("suscripcion");
+  const titular = await clinicaDelTitular(uid);
+  if (!titular) return { estado: "sin-clinica" };
+  const clinicRef = titular.ref;
+  const suscripcionRef = dbAdmin.collection("users").doc(titular.id).collection("config").doc("suscripcion");
   const cupoRef = REF_FUNDADORES();
 
   return dbAdmin.runTransaction(async (tx) => {
@@ -97,10 +100,10 @@ export type MiReferido = { codigo: string; activados: number; pendientes: number
 
 /** El código de referido de la clínica de `uid`; se crea la primera vez que se pide. */
 export async function miReferido(uid: string): Promise<MiReferido | null> {
-  const clinicRef = dbAdmin.collection("clinics").doc(uid);
-  const snap = await clinicRef.get();
-  if (!snap.exists) return null;
-  const clinic = snap.data() as ClinicInfo;
+  const titular = await clinicaDelTitular(uid);
+  if (!titular) return null;
+  const clinicRef = titular.ref;
+  const clinic = (await clinicRef.get()).data() as ClinicInfo;
   if (clinic.ownerId !== uid) return null;
 
   let codigo = clinic.codigoReferido;
@@ -114,7 +117,7 @@ export async function miReferido(uid: string): Promise<MiReferido | null> {
     await clinicRef.set({ codigoReferido: codigo } satisfies Partial<ClinicInfo>, { merge: true });
   }
 
-  const pendientesSnap = await dbAdmin.collection("referidos").where("quienInvitaId", "==", uid).where("estado", "==", "pendiente").get();
+  const pendientesSnap = await dbAdmin.collection("referidos").where("quienInvitaId", "==", titular.id).where("estado", "==", "pendiente").get();
   return {
     codigo,
     activados: clinic.referidosActivados ?? 0,
@@ -131,20 +134,20 @@ export async function aplicarReferido(uid: string, codigoCrudo: unknown): Promis
   const codigo = normalizarCodigoReferido(codigoCrudo);
   if (!codigo) return "codigo-invalido";
 
-  const clinicRef = dbAdmin.collection("clinics").doc(uid);
-  const snap = await clinicRef.get();
-  if (!snap.exists) return "sin-clinica";
-  const clinic = snap.data() as ClinicInfo;
+  const titular = await clinicaDelTitular(uid);
+  if (!titular) return "sin-clinica";
+  const clinicRef = titular.ref;
+  const clinic = (await clinicRef.get()).data() as ClinicInfo;
   if (clinic.ownerId !== uid || !puedeAplicarReferido(clinic, hoyMexico())) return "no-aplica";
 
   const quien = await dbAdmin.collection("clinics").where("codigoReferido", "==", codigo).limit(1).get();
   if (quien.empty) return "codigo-invalido";
   const quienInvitaId = quien.docs[0].id;
-  if (quienInvitaId === uid) return "propio";
+  if (quienInvitaId === titular.id) return "propio";
 
-  const referidoRef = dbAdmin.collection("referidos").doc(uid);
+  const referidoRef = dbAdmin.collection("referidos").doc(titular.id);
   try {
-    await referidoRef.create({ invitadoId: uid, quienInvitaId, estado: "pendiente", creadoEl: new Date().toISOString() });
+    await referidoRef.create({ invitadoId: titular.id, quienInvitaId, estado: "pendiente", creadoEl: new Date().toISOString() });
   } catch {
     return "no-aplica"; // ya existía
   }
@@ -156,17 +159,17 @@ export type ResultadoConfirmar = "activado" | "sin-paciente" | "nada" | "sin-cli
 
 /** Cuando la clínica invitada ya registró su primer paciente, ambas ganan días gratis (una sola vez). */
 export async function confirmarReferido(uid: string): Promise<{ estado: ResultadoConfirmar; diasGanados?: number }> {
-  const invitadoRef = dbAdmin.collection("clinics").doc(uid);
-  const invitadoSnap = await invitadoRef.get();
-  if (!invitadoSnap.exists) return { estado: "sin-clinica" };
-  const invitado = invitadoSnap.data() as ClinicInfo;
+  const titular = await clinicaDelTitular(uid);
+  if (!titular) return { estado: "sin-clinica" };
+  const invitadoRef = titular.ref;
+  const invitado = (await invitadoRef.get()).data() as ClinicInfo;
   if (invitado.ownerId !== uid || !invitado.referidoPor || invitado.referidoActivado) return { estado: "nada" };
 
-  const pacientes = await dbAdmin.collection("users").doc(uid).collection("pacientes").limit(1).get();
+  const pacientes = await dbAdmin.collection("users").doc(titular.id).collection("pacientes").limit(1).get();
   if (pacientes.empty) return { estado: "sin-paciente" };
 
   const quienInvitaRef = dbAdmin.collection("clinics").doc(invitado.referidoPor);
-  const referidoRef = dbAdmin.collection("referidos").doc(uid);
+  const referidoRef = dbAdmin.collection("referidos").doc(titular.id);
 
   return dbAdmin.runTransaction(async (tx) => {
     const [invSnap, quienSnap, refSnap] = await Promise.all([tx.get(invitadoRef), tx.get(quienInvitaRef), tx.get(referidoRef)]);

@@ -22,6 +22,7 @@ import {
   type EntradaPapelera,
   type UsuarioPapelera,
 } from "./papelera";
+import { rutaDatosClinica } from "@/lib/clinicaId";
 
 /** Parte de la Papelera que sí toca Firestore (la lógica pura, probada sin
  * emulador, vive en papelera.ts). */
@@ -139,7 +140,7 @@ export function archivarYQuitarFoto(
   foto: FotoPaciente
 ): Promise<void> {
   if (!eliminacionPermitida) return Promise.reject(new Error(MENSAJE_ROL_SIN_PERMISO_ELIMINAR));
-  const ruta = `users/${clinicUid}/pacientes/${patientId}/fotos`;
+  const ruta = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/fotos`;
   const construida = construirEntradaPapelera({
     ruta,
     item: { ...foto },
@@ -149,7 +150,7 @@ export function archivarYQuitarFoto(
   });
   if (!construida) return Promise.reject(new Error("Ruta de fotos inválida."));
   const batch = writeBatch(db);
-  batch.set(doc(db, `users/${clinicUid}/papelera`, construida.id), construida.entrada);
+  batch.set(doc(db, `${rutaDatosClinica(clinicUid)}/papelera`, construida.id), construida.entrada);
   batch.update(doc(db, ruta, "datos"), { [campo]: camposLista.has(campo) ? arrayRemove(foto) : null });
   return batch.commit();
 }
@@ -158,7 +159,7 @@ export type ResultadoRestauracion = { ok: true; mensaje: string } | { ok: false;
 
 /** Marca la entrada como restaurada — NO se borra: queda como historial. */
 export async function marcarEntradaRestaurada(clinicUid: string, entradaId: string, email: string) {
-  await updateDoc(doc(db, `users/${clinicUid}/papelera`, entradaId), {
+  await updateDoc(doc(db, `${rutaDatosClinica(clinicUid)}/papelera`, entradaId), {
     restauradoEl: new Date().toISOString(),
     restauradoPorEmail: email,
   });

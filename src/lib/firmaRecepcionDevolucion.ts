@@ -1,5 +1,6 @@
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { storage } from "./firebase";
+import { rutaDatosClinica } from "@/lib/clinicaId";
 
 /** Firebase Storage reintenta solo internamente hasta ~2 minutos antes de
  * rechazar una subida atorada — sin este límite propio, el botón se queda
@@ -20,7 +21,7 @@ export async function subirFirmaRecepcionDevolucion(
   devolucionId: string,
   blob: Blob
 ): Promise<{ path: string; url: string }> {
-  const path = `users/${clinicUid}/pacientes/${patientId}/devoluciones/${devolucionId}/firmaRecepcion.png`;
+  const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/devoluciones/${devolucionId}/firmaRecepcion.png`;
   const storageRef = ref(storage, path);
   await conTimeout(
     uploadBytes(storageRef, blob, { contentType: "image/png" }),

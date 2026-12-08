@@ -14,6 +14,7 @@ import {
   type CalendarioCompartidoDoc,
   type OcupacionDeCalendario,
 } from "./calendarioOcupacion";
+import { rutaDatosClinica } from "@/lib/clinicaId";
 
 const COL = "calendariosCompartidos";
 
@@ -33,7 +34,7 @@ export async function compartirCalendario(
   }
   if (input.destinatarioUid === uid) throw new ConectaError(400, "No puedes compartir un calendario contigo mismo.");
 
-  const recursoSnap = await dbAdmin.doc(`users/${input.clinicaId}/recursos/${input.recursoId}`).get();
+  const recursoSnap = await dbAdmin.doc(`${rutaDatosClinica(input.clinicaId)}/recursos/${input.recursoId}`).get();
   if (!recursoSnap.exists) throw new ConectaError(404, "No existe ese médico o unidad en tu Agenda.");
   const recursoNombre = (recursoSnap.data() as { nombre?: string }).nombre ?? "";
 
@@ -87,7 +88,7 @@ export async function invitarACalendario(
   }
   if (!(await perteneceALaClinica(uid, input.clinicaId))) throw new ConectaError(403, "No perteneces a esa clínica.");
 
-  const recursoSnap = await dbAdmin.doc(`users/${input.clinicaId}/recursos/${input.recursoId}`).get();
+  const recursoSnap = await dbAdmin.doc(`${rutaDatosClinica(input.clinicaId)}/recursos/${input.recursoId}`).get();
   if (!recursoSnap.exists) throw new ConectaError(404, "No existe ese médico o unidad en tu Agenda.");
   const perfilRemitente = await dbAdmin.collection("perfilesProfesionalesPublicos").doc(uid).get();
 
@@ -223,8 +224,8 @@ export async function ocupacionDeCalendario(uid: string, id: string, desde: stri
   if (uid !== c.destinatarioUid && uid !== c.remitenteUid) throw new ConectaError(403, "No tienes acceso a este calendario.");
 
   const [citasSnap, horarioSnap] = await Promise.all([
-    dbAdmin.collection(`users/${c.clinicaId}/citas`).where("fecha", ">=", desde).where("fecha", "<=", hasta).get(),
-    dbAdmin.doc(`users/${c.clinicaId}/config/horario`).get(),
+    dbAdmin.collection(`${rutaDatosClinica(c.clinicaId)}/citas`).where("fecha", ">=", desde).where("fecha", "<=", hasta).get(),
+    dbAdmin.doc(`${rutaDatosClinica(c.clinicaId)}/config/horario`).get(),
   ]);
   const citas = citasSnap.docs.map((d) => d.data() as Parameters<typeof bloquesOcupados>[0][number]);
   const h = horarioSnap.exists ? (horarioSnap.data() as { apertura?: string; cierre?: string; comidaInicio?: string; comidaFin?: string }) : null;

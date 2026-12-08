@@ -20,6 +20,7 @@
 
 import { collection, doc, getDoc, getDocs, setDoc, type Firestore } from "firebase/firestore";
 import { elegirColorDisponible, type Recurso } from "./patientData";
+import { rutaDatosClinica } from "@/lib/clinicaId";
 
 const ID_RECURSO_MIGRADO = "doctor_migrado";
 
@@ -48,12 +49,12 @@ export async function migrarIdentidadDoctor(
   db: Firestore,
   clinicUid: string
 ): Promise<{ escribio: boolean; recursoId: string | null }> {
-  const perfilSnap = await getDoc(doc(db, `users/${clinicUid}/config/perfilDoctor`));
+  const perfilSnap = await getDoc(doc(db, `${rutaDatosClinica(clinicUid)}/config/perfilDoctor`));
   const legado = (perfilSnap.exists() ? perfilSnap.data() : {}) as PerfilDoctorLegado;
   const nombreLegado = legado.nombre?.trim();
   if (!nombreLegado) return { escribio: false, recursoId: null };
 
-  const recursosSnap = await getDocs(collection(db, `users/${clinicUid}/recursos`));
+  const recursosSnap = await getDocs(collection(db, `${rutaDatosClinica(clinicUid)}/recursos`));
   const recursos = recursosSnap.docs.map((d) => ({ ...(d.data() as Recurso), id: d.id }));
   const existente = recursos.find((r) => r.tipo === "medico" && mismoNombre(r.nombre, nombreLegado));
 
@@ -74,6 +75,6 @@ export async function migrarIdentidadDoctor(
   });
 
   if (!cambio) return { escribio: false, recursoId: existente?.id ?? null };
-  await setDoc(doc(db, `users/${clinicUid}/recursos`, actualizado.id), actualizado satisfies Recurso);
+  await setDoc(doc(db, `${rutaDatosClinica(clinicUid)}/recursos`, actualizado.id), actualizado satisfies Recurso);
   return { escribio: true, recursoId: actualizado.id };
 }
