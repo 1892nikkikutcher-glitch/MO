@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
 import { auth } from "@/lib/firebase";
-import { INICIO_DEL_COBRO, MO_ES_GRATIS } from "@/lib/planesConfig";
+import { INICIO_DEL_COBRO, MO_ES_GRATIS, REFERIDOS } from "@/lib/planesConfig";
 import {
   DURACION_PRUEBA_DIAS,
   diasRestantesDePrueba,
@@ -85,7 +85,7 @@ export default function Planes() {
           {clinicInfo?.anioGratisHasta ? ` (hasta el ${clinicInfo.anioGratisHasta.split("-").reverse().join("/")})` : ""}.
           {clinicInfo?.fundador ? " Eres consultorio fundador. " : " "}
           Antes de que termine te avisamos aquí para que elijas tu plan con calma. Mientras tanto, cada colega que invites y registre su primer paciente
-          les suma 30 días gratis a los dos.
+          les suma {REFERIDOS.diasParaQuienInvita} días gratis a los dos.
         </div>
       )}
 

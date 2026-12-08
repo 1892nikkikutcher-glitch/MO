@@ -25,8 +25,9 @@ export const CAMPANA_ANIO_GRATIS = {
 /** Referidos entre doctores: cuando un colega invitado registra su primer paciente, a quien lo invitó y al
  * invitado se les suman estos días gratis. `TOPE_DIAS_POR_REFERIDOS` limita lo que puede ganar una sola clínica. */
 export const REFERIDOS = {
-  diasParaQuienInvita: 30,
-  diasParaElInvitado: 30,
+  // 28 días = 4 semanas exactas.
+  diasParaQuienInvita: 28,
+  diasParaElInvitado: 28,
   topeDiasPorReferidos: 360,
   /** Un código solo se puede aplicar en una clínica recién creada (días desde su registro). */
   ventanaParaAplicarCodigoDias: 7,

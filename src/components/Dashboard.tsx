@@ -12,7 +12,7 @@ import BottomNav, { navItems } from "./BottomNav";
 import { categoriaSugerenciaOptions, diasRestantesDePrueba, DURACION_PRUEBA_DIAS, pruebaVencida, tieneCortesia, type CategoriaSugerencia } from "@/lib/patientData";
 import { anioGratisVigente, diasRestantesAnioGratis, tieneAccesoSinPagar } from "@/lib/anioGratis";
 import GestorAnioGratis from "@/components/GestorAnioGratis";
-import { INICIO_DEL_COBRO, MO_ES_GRATIS } from "@/lib/planesConfig";
+import { INICIO_DEL_COBRO, MO_ES_GRATIS, REFERIDOS } from "@/lib/planesConfig";
 import Inicio from "./pages/Inicio";
 import Pacientes from "./pages/Pacientes";
 import Agenda from "./pages/Agenda";
@@ -1022,7 +1022,7 @@ function DashboardBody({
                 🎁 Año gratis: te {diasRestantesAnioGratis(clinicInfo) === 1 ? "queda" : "quedan"}{" "}
                 <strong>{Math.max(0, diasRestantesAnioGratis(clinicInfo) ?? 0)}</strong>{" "}
                 {diasRestantesAnioGratis(clinicInfo) === 1 ? "día" : "días"} sin pagar.{" "}
-                {(diasRestantesAnioGratis(clinicInfo) ?? 0) > 30 ? "Invita a un colega y ganan 30 días más cada uno." : "Elige tu plan para no perder el acceso."}
+                {(diasRestantesAnioGratis(clinicInfo) ?? 0) > 30 ? `Invita a un colega y ganan ${REFERIDOS.diasParaQuienInvita} días más cada uno.` : "Elige tu plan para no perder el acceso."}
               </span>
               <button
                 onClick={() => ((diasRestantesAnioGratis(clinicInfo) ?? 0) > 30 ? setMostrarCompartir(true) : irAPagina("planes"))}

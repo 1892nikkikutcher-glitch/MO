@@ -2,6 +2,7 @@
  * Solo arma el texto (sin red ni base de datos) para poder probarlo y mostrarlo antes de enviar. */
 
 import { aplicaBeneficioDeLanzamiento } from "./anioGratis";
+import { REFERIDOS } from "./planesConfig";
 import { tieneCortesia, type ClinicInfo, type SuscripcionPlan } from "./patientData";
 
 export type CorreoAnioGratis = { asunto: string; texto: string; html: string };
@@ -46,7 +47,7 @@ export function armarCorreoAnioGratis(args: {
   const parrafos = [
     `Queremos agradecerte por usar MO desde antes. Por eso, tu consultorio puede usar MO ${args.dias} días sin pagar la suscripción.${escasez}`,
     "No tienes que pedirlo ni llenar nada: solo entra a MO con tu correo de siempre y tu año gratis se activa solo. Dentro verás cuántos días te quedan.",
-    "Además, si invitas a un colega y registra su primer paciente, los dos ganan 30 días más. Tu liga para invitar está en el botón «Compartir MO».",
+    `Además, si invitas a un colega y registra su primer paciente, los dos ganan ${REFERIDOS.diasParaQuienInvita} días más. Tu liga para invitar está en el botón «Compartir MO».`,
     "Y si quieres que te dejemos todo listo (importar tus pacientes, revisar tu agenda y enseñarte lo básico en 15 minutos, sin costo), pídelo desde MO en «Instalación asistida».",
   ];
   const texto = [saludo, ...parrafos, `Entrar a MO: ${args.enlace}`, "Equipo de MO"].join("\n\n");
