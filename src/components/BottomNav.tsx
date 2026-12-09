@@ -230,6 +230,7 @@ export const navItems = [
       { id: "administracion-presupuesto-gastos", label: "Presupuesto de Gastos" },
       { id: "administracion-perfil", label: "Médicos y Recetas" },
       { id: "administracion-colaboradores", label: "Colaboradores" },
+      { id: "administracion-respaldo", label: "Respaldo" },
       { id: "administracion-contrato-ortodoncia", label: "Contrato de Ortodoncia" },
       { id: "administracion-consentimientos", label: "Consentimientos Informados" },
       { id: "reportes-aviso-privacidad", label: "Aviso de privacidad" },

@@ -19,6 +19,7 @@ import Agenda from "./pages/Agenda";
 import Recetas from "./pages/Recetas";
 import PerfilDoctor from "./pages/PerfilDoctor";
 import Colaboradores from "./pages/Colaboradores";
+import RespaldoClinica from "./pages/RespaldoClinica";
 import Metas from "./pages/Metas";
 import PresupuestoGastos from "./pages/PresupuestoGastos";
 import Membresias from "./pages/Membresias";
@@ -101,6 +102,7 @@ const paginasConstruidas = new Set([
   "recetas",
   "administracion-perfil",
   "administracion-colaboradores",
+  "administracion-respaldo",
   "administracion-metas",
   "administracion-presupuesto-gastos",
   "administracion-formatos-whatsapp",
@@ -1127,6 +1129,7 @@ function DashboardBody({
           {activePage === "recetas" && <Recetas />}
           {activePage === "administracion-perfil" && <PerfilDoctor />}
           {activePage === "administracion-colaboradores" && <Colaboradores />}
+          {activePage === "administracion-respaldo" && <RespaldoClinica />}
           {activePage === "administracion-metas" && <Metas />}
           {activePage === "administracion-presupuesto-gastos" && <PresupuestoGastos />}
           {activePage === "administracion-formatos-whatsapp" && <FormatosWhatsApp />}

@@ -21,6 +21,13 @@ describe("bitacoraAcceso", () => {
     ).toBe("u1 cambió el rol de Luis: Colaborador → Administrador");
   });
 
+  it("el respaldo descargado no se aplica a nadie: dice quién lo bajó y qué incluyó", () => {
+    expect(describirRegistroAcceso({ accion: "descargo_respaldo", actorUid: "u1", actorCorreo: "ana@x.mx", detalle: "solo datos" })).toBe(
+      "ana@x.mx descargó un respaldo de la clínica — solo datos"
+    );
+    expect(describirRegistroAcceso({ accion: "descargo_respaldo", actorUid: "u1" })).toBe("u1 descargó un respaldo de la clínica");
+  });
+
   it("sin datos del objetivo no truena", () => {
     expect(describirRegistroAcceso({ accion: "aprobo", actorUid: "u1" })).toBe("u1 aprobó el acceso de una persona");
   });

@@ -48,6 +48,7 @@ export const PALABRAS_CLAVE: Record<string, string> = {
   "reportes-recordatorios": "avisos whatsapp recordar citas",
   "reportes-procedimientos": "procedimientos realizados tratamientos cuantos ranking",
   "administracion-colaboradores": "colaboradores usuarios accesos permisos roles invitar claudia asistente recepcion cirujano dentista cuentas personal equipo",
+  "administracion-respaldo": "respaldo copia de seguridad descargar exportar guardar informacion datos zip pacientes backup recuperar",
   "administracion-perfil": "medicos recetas cedula profesional firma especialista especialidad logo escuela datos del doctor",
   "administracion-consultorio": "clinica consultorio datos direccion logo ciudad nombre administrador encabezado",
   "administracion-metas": "meta mensual dias de atencion objetivo ventas",

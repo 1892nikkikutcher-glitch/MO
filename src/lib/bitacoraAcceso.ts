@@ -14,7 +14,8 @@ export type AccionAcceso =
   | "desactivo"
   | "reactivo"
   | "elimino"
-  | "transfirio_administracion";
+  | "transfirio_administracion"
+  | "descargo_respaldo";
 
 export type RegistroBitacoraAcceso = {
   id?: string;
@@ -58,6 +59,7 @@ const VERBO: Record<AccionAcceso, string> = {
   reactivo: "reactivó el acceso de",
   elimino: "eliminó el registro de",
   transfirio_administracion: "transfirió la administración a",
+  descargo_respaldo: "descargó un respaldo de la clínica",
 };
 
 export const etiquetaAccionAcceso: Record<AccionAcceso, string> = {
@@ -73,11 +75,14 @@ export const etiquetaAccionAcceso: Record<AccionAcceso, string> = {
   reactivo: "Acceso reactivado",
   elimino: "Registro eliminado",
   transfirio_administracion: "Administración transferida",
+  descargo_respaldo: "Respaldo descargado",
 };
 
 /** "Dra. Ana desactivó el acceso de Luis (luis@correo.com)" — el nombre del actor sale del correo si no hay otro dato. */
 export function describirRegistroAcceso(r: Pick<RegistroBitacoraAcceso, "accion" | "actorCorreo" | "actorUid" | "objetivoNombre" | "objetivoCorreo" | "rolAnterior" | "rolNuevo" | "detalle">): string {
   const actor = r.actorCorreo || r.actorUid;
+  // Esta acción no se aplica a nadie: solo dice quién la hizo y, en el detalle, qué incluyó.
+  if (r.accion === "descargo_respaldo") return `${actor} ${VERBO.descargo_respaldo}${r.detalle ? ` — ${r.detalle}` : ""}`;
   const objetivo = [r.objetivoNombre, r.objetivoCorreo ? `(${r.objetivoCorreo})` : ""].filter(Boolean).join(" ") || "una persona";
   const rol = r.rolAnterior && r.rolNuevo ? `: ${r.rolAnterior} → ${r.rolNuevo}` : r.rolNuevo ? `: ${r.rolNuevo}` : "";
   const detalle = r.detalle ? ` — ${r.detalle}` : "";

@@ -233,6 +233,15 @@ export const ayudaPaginas: Record<string, AyudaPagina> = {
       "Genera una invitación y compártela por WhatsApp; la persona la acepta y queda ligada a tu clínica con el rol que le asignes.",
     ],
   },
+  "administracion-respaldo": {
+    titulo: "Administración — Respaldo",
+    resumen: "Descarga una copia de la información de tu clínica (pacientes, citas, pagos, recetas, fotografías…) en un archivo ZIP que se abre sin MO.",
+    puntos: [
+      "Solo el administrador puede descargarlo, y cada descarga queda anotada en la bitácora de accesos (Administración → Colaboradores).",
+      "Puedes incluir o no las fotografías y archivos; sin ellos el respaldo es mucho más ligero.",
+      "Guarda el archivo en un lugar seguro: trae información médica y personal de tus pacientes.",
+    ],
+  },
   "administracion-perfil": {
     titulo: "Administración — Médicos y Recetas",
     resumen: "Datos que aparecen en documentos impresos: la identidad de receta de cada médico (cédula, especialidad, escuela, firma) y los datos de la clínica (logo, dirección).",

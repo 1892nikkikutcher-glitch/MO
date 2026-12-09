@@ -56,6 +56,7 @@ export const TRAZOS_SUBMODULOS: Record<string, string> = {
     "M3 7a2 2 0 0 1 2-2h13v4M3 7v11a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H5a2 2 0 0 1-2-2ZM16 14.5h.01",
   "administracion-perfil": "M6 3v6a4 4 0 0 0 8 0V3M4 3h3M13 3h3M10 13v2a5 5 0 0 0 10 0v-2M20 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
   "administracion-colaboradores": "M18 21a6 6 0 0 0-12 0M12 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM21 19a4 4 0 0 0-3-3.9M3 19a4 4 0 0 1 3-3.9",
+  "administracion-respaldo": "M12 3v12M7.5 10.5 12 15l4.5-4.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2",
   "administracion-contrato-ortodoncia": `${DOCUMENTO}M8 16c1-2 2-2 3 0s2 0 4-1`,
   "administracion-consentimientos": `${DOCUMENTO}M8.5 15l2.2 2.2L15.5 12`,
 };
