@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
 import ConsultorioGuia from "@/components/ConsultorioGuia";
+import { hayOtroAdministrador } from "@/lib/permisosRol";
 import GlobalNuevoPaciente from "@/components/GlobalNuevoPaciente";
 import {
   accionesOpcionalesParaRol,
@@ -65,6 +66,7 @@ export default function TutorialInicio({
     presupuestosPorPaciente,
     pagosPorPaciente,
     miRol,
+    colaboradoresActivos,
     pendingInvite,
     sugerirNuevaCita,
     abrirNuevaCitaDesdeInicio,
@@ -84,8 +86,9 @@ export default function TutorialInicio({
       hayCitas: citas.length > 0,
       hayPresupuestos: Object.values(presupuestosPorPaciente).some((l) => l.length > 0),
       hayPagos: Object.values(pagosPorPaciente).some((l) => l.length > 0),
+      hayOtroAdmin: hayOtroAdministrador(colaboradoresActivos, uid),
     }),
-    [clinicInfo, patients, citas, presupuestosPorPaciente, pagosPorPaciente],
+    [clinicInfo, patients, citas, presupuestosPorPaciente, pagosPorPaciente, colaboradoresActivos, uid],
   );
   const yaTieneActividad = datos.hayPacientes || datos.hayCitas;
 

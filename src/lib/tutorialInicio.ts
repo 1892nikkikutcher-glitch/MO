@@ -13,6 +13,8 @@ export type DatosTutorial = {
   hayCitas: boolean;
   hayPresupuestos: boolean;
   hayPagos: boolean;
+  /** Hay otro administrador activo además de quien usa la guía. */
+  hayOtroAdmin: boolean;
 };
 
 export type IdTarea = "consultorio" | "paciente" | "cita";
@@ -118,6 +120,15 @@ export const ACCIONES_OPCIONALES: readonly AccionOpcional[] = [
     etiqueta: "Abrir Colaboradores",
     destino: { tipo: "pagina", pagina: "administracion-colaboradores" },
     soloAdmin: true,
+  },
+  {
+    id: "segundo-admin",
+    titulo: "Nombra un segundo administrador",
+    descripcion: "Si un día pierdes tu correo o tu celular, otra persona de confianza podrá administrar la clínica y darte acceso de nuevo.",
+    etiqueta: "Invitar administrador",
+    destino: { tipo: "pagina", pagina: "administracion-colaboradores" },
+    soloAdmin: true,
+    hecha: (d) => d.hayOtroAdmin,
   },
   {
     id: "expediente",

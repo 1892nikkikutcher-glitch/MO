@@ -26,6 +26,15 @@ export function puedeEliminarConRol(rol: RolClinica | null | undefined): boolean
   return !rol || rol === "admin";
 }
 
+/** ¿Hay otro administrador activo además de quien mira? Con uno solo, si esa persona pierde su correo o su celular
+ * nadie más puede administrar la clínica ni darle acceso otra vez. */
+export function hayOtroAdministrador(
+  miembros: readonly { uid: string; role: RolClinica; status?: string }[],
+  miUid: string,
+): boolean {
+  return miembros.some((m) => m.role === "admin" && m.uid !== miUid && (m.status === undefined || m.status === "active"));
+}
+
 export const MENSAJE_ROL_SIN_PERMISO_ELIMINAR =
   "Tu rol no permite eliminar registros. Si cometiste un error, avisa a tu administrador para que lo corrija.";
 

@@ -6,7 +6,7 @@ import { enlaceDeUnion, formatearCodigoUnion } from "@/lib/unionClinica";
 import { usePatientData } from "@/context/PatientDataContext";
 import type { RolClinica, Recurso } from "@/lib/patientData";
 import { describirRegistroAcceso, etiquetaAccionAcceso, fechaDeRegistroAcceso } from "@/lib/bitacoraAcceso";
-import { descripcionRolClinica, etiquetaRolClinica } from "@/lib/permisosRol";
+import { descripcionRolClinica, etiquetaRolClinica, hayOtroAdministrador } from "@/lib/permisosRol";
 import { manejarCambioNombre } from "@/lib/textoNombre";
 import { ETIQUETAS_DISPOSITIVO, type NombresDeDispositivos } from "@/lib/dispositivo";
 import ConfirmarEliminar from "@/components/ConfirmarEliminar";
@@ -260,6 +260,7 @@ export default function Colaboradores() {
     actualizarCorreoColaborador,
     nombresDeDispositivos,
     setNombresDeDispositivos,
+    miUid,
   } = usePatientData();
 
   const [nombreClinica, setNombreClinica] = useState(clinicInfo?.nombre ?? "");
@@ -413,6 +414,17 @@ export default function Colaboradores() {
           (ej. solo la unidad de otro consultorio).
         </p>
       </div>
+
+      {!hayOtroAdministrador(colaboradoresActivos, miUid) && (
+        <div className="rounded-2xl border border-warning/40 bg-warning/10 p-4 text-sm text-ink/80" role="note">
+          <p className="font-semibold text-ink">Tu clínica tiene un solo administrador</p>
+          <p className="mt-1">
+            Si pierdes tu correo o tu celular, nadie más podría administrar la clínica ni darte acceso de nuevo.
+            Invita a una persona de confianza (tu socio, tu pareja o tu gerente) con el rol{" "}
+            <strong>{etiquetaRolClinica.admin}</strong> en el formulario de abajo.
+          </p>
+        </div>
+      )}
 
       <div className="space-y-3 rounded-2xl border border-edge/10 bg-surface p-6">
         <h3 className="text-sm font-semibold uppercase tracking-wide text-ink/60">

@@ -1,5 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { descripcionRolClinica, etiquetaRolClinica, moduloVisibleParaRol, puedeEliminarConRol } from "../permisosRol";
+import {
+  descripcionRolClinica,
+  etiquetaRolClinica,
+  hayOtroAdministrador,
+  moduloVisibleParaRol,
+  puedeEliminarConRol,
+} from "../permisosRol";
+
+describe("hayOtroAdministrador", () => {
+  const yo = { uid: "yo", role: "admin" as const, status: "active" };
+
+  it("con un solo administrador (yo) no hay otro", () => {
+    expect(hayOtroAdministrador([], "yo")).toBe(false);
+    expect(hayOtroAdministrador([yo], "yo")).toBe(false);
+  });
+
+  it("otro administrador activo cuenta", () => {
+    expect(hayOtroAdministrador([yo, { uid: "socio", role: "admin", status: "active" }], "yo")).toBe(true);
+  });
+
+  it("los demás roles, los inactivos y los pendientes no cuentan", () => {
+    const miembros = [
+      yo,
+      { uid: "a", role: "colaborador" as const, status: "active" },
+      { uid: "b", role: "odontologo" as const, status: "active" },
+      { uid: "c", role: "admin" as const, status: "inactivo" },
+      { uid: "d", role: "admin" as const, status: "pendiente" },
+    ];
+    expect(hayOtroAdministrador(miembros, "yo")).toBe(false);
+  });
+});
 
 describe("permisosRol", () => {
   it("solo el administrador puede eliminar: ni el colaborador ni el Cirujano dentista", () => {

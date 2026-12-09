@@ -18,6 +18,7 @@ const vacio: DatosTutorial = {
   hayCitas: false,
   hayPresupuestos: false,
   hayPagos: false,
+  hayOtroAdmin: false,
 };
 
 describe("tareas principales", () => {
@@ -81,14 +82,23 @@ describe("tareas por rol", () => {
 });
 
 describe("acciones opcionales", () => {
-  it("son las seis de después de la primera cita, y ninguna cuenta para el progreso", () => {
-    expect(ACCIONES_OPCIONALES.map((a) => a.id)).toEqual(["recetas", "medicos", "equipo", "expediente", "presupuesto", "pago"]);
+  it("son las siete de después de la primera cita, y ninguna cuenta para el progreso", () => {
+    expect(ACCIONES_OPCIONALES.map((a) => a.id)).toEqual([
+      "recetas",
+      "medicos",
+      "equipo",
+      "segundo-admin",
+      "expediente",
+      "presupuesto",
+      "pago",
+    ]);
   });
 
-  it("el administrador ve todas; los demás no ven equipo ni pagos", () => {
-    expect(accionesOpcionalesParaRol("admin")).toHaveLength(6);
+  it("el administrador ve todas; los demás no ven equipo, segundo administrador ni pagos", () => {
+    expect(accionesOpcionalesParaRol("admin")).toHaveLength(7);
     const colaborador = accionesOpcionalesParaRol("colaborador").map((a) => a.id);
     expect(colaborador).not.toContain("equipo");
+    expect(colaborador).not.toContain("segundo-admin");
     expect(colaborador).not.toContain("pago");
     expect(colaborador).toContain("expediente");
   });
@@ -103,6 +113,13 @@ describe("acciones opcionales", () => {
     const presupuesto = ACCIONES_OPCIONALES.find((a) => a.id === "presupuesto")!;
     expect(presupuesto.hecha?.(vacio)).toBe(false);
     expect(presupuesto.hecha?.({ ...vacio, hayPresupuestos: true })).toBe(true);
+  });
+
+  it("el segundo administrador lleva a Colaboradores y se marca hecho cuando ya hay otro administrador", () => {
+    const segundo = ACCIONES_OPCIONALES.find((a) => a.id === "segundo-admin")!;
+    expect(segundo.destino).toEqual({ tipo: "pagina", pagina: "administracion-colaboradores" });
+    expect(segundo.hecha?.(vacio)).toBe(false);
+    expect(segundo.hecha?.({ ...vacio, hayOtroAdmin: true })).toBe(true);
   });
 });
 
