@@ -4,18 +4,16 @@
  * Lógica pura: nada de Firestore ni de React aquí. */
 
 import { redondearDinero } from "./dinero";
+import { FORMA_PAGO_CASHBACK, NOMBRES_ANTERIORES_FORMA_CASHBACK, esFormaPagoCashback } from "./formaPagoRecompensas";
 import { fechaPagoAIso } from "./metas";
 import type { Pago } from "./patientData";
 
-/** Forma de pago con la que se usa el saldo de cashback en un pago. */
-/** Cómo se llama el programa para el paciente y en todas las pantallas. */
-export const NOMBRE_PROGRAMA_CASHBACK = "Cashback";
+/** Cómo se llama el programa para el paciente y en todas las pantallas. Por dentro el código sigue llamándose
+ * «cashback» (variables, colección y ruta): solo cambia lo que se ve. */
+export const NOMBRE_PROGRAMA_CASHBACK = "Recompensas";
 
-export const FORMA_PAGO_CASHBACK = "Cashback";
-
-/** Nombres con los que esta forma de pago se guardó antes: los pagos ya hechos con ellos siguen siendo cashback. */
-export const NOMBRES_ANTERIORES_FORMA_CASHBACK = ["Saldo Sonríe"];
-export const esFormaPagoCashback = (forma: string) => forma === FORMA_PAGO_CASHBACK || NOMBRES_ANTERIORES_FORMA_CASHBACK.includes(forma);
+// La forma de pago con la que se usa el saldo y sus nombres anteriores viven en formaPagoRecompensas.ts.
+export { FORMA_PAGO_CASHBACK, NOMBRES_ANTERIORES_FORMA_CASHBACK, esFormaPagoCashback };
 
 /** Un porcentaje de cashback distinto para una fecha o un periodo (una promoción, el Buen Fin…). Aplica según la fecha del pago. */
 export type PorcentajeCashbackPorFecha = {
@@ -81,7 +79,7 @@ export function errorEnPorcentajesPorFecha(reglas: PorcentajeCashbackPorFecha[])
   for (const r of reglas) {
     if (!ES_FECHA_ISO.test(r.desde) || !ES_FECHA_ISO.test(r.hasta)) return "Cada fila necesita su fecha de inicio y de fin.";
     if (r.hasta < r.desde) return "La fecha de fin no puede ser antes que la de inicio.";
-    if (!(r.porcentaje >= 0 && r.porcentaje <= 100)) return "El porcentaje de cada fecha debe estar entre 0 y 100 (0 = ese día no genera cashback).";
+    if (!(r.porcentaje >= 0 && r.porcentaje <= 100)) return "El porcentaje de cada fecha debe estar entre 0 y 100 (0 = ese día no genera recompensas).";
   }
   const ordenadas = [...reglas].sort((a, b) => a.desde.localeCompare(b.desde));
   for (let i = 1; i < ordenadas.length; i++) {
@@ -134,7 +132,7 @@ export type MovimientoCashback = {
 };
 
 export const etiquetaTipoCashback: Record<TipoMovimientoCashback, string> = {
-  generado: "Cashback ganado",
+  generado: "Recompensa ganada",
   canje: "Usado en un pago",
   transferencia: "Transferencia",
 };

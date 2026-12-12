@@ -1,4 +1,5 @@
 import { ConstructorPdf, dineroPdf, fechaPdf, nombreArchivoPdf } from "./pdfDocumento";
+import { etiquetaFormaPago } from "./formaPagoRecompensas";
 import {
   calcularEdadDetallada,
   computeTratamientosPendientes,
@@ -224,7 +225,7 @@ export async function generarExpedientePdf(datos: DatosExpedientePdf): Promise<{
         { titulo: "Forma de pago", ancho: 1.5 },
         { titulo: "Monto", ancho: 1.3, alinear: "derecha" },
       ],
-      pagos.map((p) => [fechaPdf(p.fecha), p.lineas.map((l) => l.label).join(", "), p.formaPago, dineroPdf(p.total)]),
+      pagos.map((p) => [fechaPdf(p.fecha), p.lineas.map((l) => l.label).join(", "), etiquetaFormaPago(p.formaPago), dineroPdf(p.total)]),
       { vacio: "Sin pagos registrados." }
     );
 

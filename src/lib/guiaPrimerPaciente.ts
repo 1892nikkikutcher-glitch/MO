@@ -141,12 +141,12 @@ export const PASOS_GUIA: PasoGuia[] = [
   {
     id: "cashback",
     tipo: "pestana",
-    pestana: "Cashback",
-    titulo: "Cashback",
+    pestana: "Recompensas",
+    titulo: "Recompensas",
     que: "El saldo a favor que gana el paciente por sus pagos. Aquí solo se consulta: se genera solo.",
     llenar: [
       "Verás su saldo disponible, lo que está por aprobar, lo próximo a vencer y la lista de movimientos.",
-      "Para que genere saldo, activa el programa en Cashback (menú) y registra sus pagos.",
+      "Para que genere saldo, activa el programa en Recompensas (menú) y registra sus pagos.",
       "Desde aquí le puedes enviar su saldo por WhatsApp.",
     ],
     opcional: true,
@@ -233,7 +233,7 @@ export const PASOS_GUIA: PasoGuia[] = [
   },
 ];
 
-/** Los pasos que le corresponden a un rol: sin finanzas ni Cashback si no es administrador. */
+/** Los pasos que le corresponden a un rol: sin finanzas ni Recompensas si no es administrador. */
 export function pasosGuiaParaRol(rol: RolClinica | null | undefined, puedeVerFinanzas: boolean): PasoGuia[] {
   return PASOS_GUIA.filter((p) => {
     if (p.soloFinanzas && !puedeVerFinanzas) return false;

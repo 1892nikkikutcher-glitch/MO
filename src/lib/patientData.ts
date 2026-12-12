@@ -1,4 +1,5 @@
 import { capitalizarNombre } from "./textoNombre";
+import { etiquetaFormaPago } from "./formaPagoRecompensas";
 import type { BloqueAtencion } from "./sedesBloques";
 import type { HorarioPreferente } from "./horarioPreferente";
 import type { PrioridadTratamiento } from "./planTratamiento";
@@ -1023,7 +1024,7 @@ export function buildReciboTexto(patientName: string, pago: Pago) {
     `Paciente: ${patientName}`,
     `Fecha: ${pago.fecha}`,
     `Médico: ${pago.medico}`,
-    `Forma de pago: ${pago.formaPago}`,
+    `Forma de pago: ${etiquetaFormaPago(pago.formaPago)}`,
     "",
     ...pago.lineas.map((l) => `- ${l.label}: ${formatCurrency(l.monto)}`),
     "",

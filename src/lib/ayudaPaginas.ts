@@ -88,11 +88,11 @@ export const ayudaPaginas: Record<string, AyudaPagina> = {
       "Aquí ves la vigencia de la membresía activa del paciente y qué beneficios ya usó.",
     ],
   },
-  "pacientes-Cashback": {
-    titulo: "Expediente — Cashback",
-    resumen: "El Cashback del paciente: lo que puede usar, lo que espera tu aprobación y sus movimientos.",
+  "pacientes-Recompensas": {
+    titulo: "Expediente — Recompensas",
+    resumen: "Las Recompensas del paciente: lo que puede usar, lo que espera tu aprobación y sus movimientos.",
     puntos: [
-      "Para usarlo, al registrar un pago elige la forma de pago Cashback.",
+      "Para usarlas, al registrar un pago elige la forma de pago Recompensas.",
       "Desde aquí puedes transferir saldo a un conocido o familiar que ya esté registrado como paciente.",
     ],
   },
@@ -187,12 +187,12 @@ export const ayudaPaginas: Record<string, AyudaPagina> = {
     ],
   },
   cashback: {
-    titulo: "Cashback",
-    resumen: "Un porcentaje de lo que el paciente paga en sus tratamientos vuelve como saldo para su siguiente tratamiento. Tú apruebas cada cashback.",
+    titulo: "Recompensas",
+    resumen: "Un porcentaje de lo que el paciente paga en sus tratamientos vuelve como saldo para su siguiente tratamiento. Tú apruebas cada recompensa.",
     puntos: [
       "Define aquí el porcentaje (por ejemplo 3%: $30 por cada $1,000), cuánto dura el saldo y si se puede transferir.",
-      "Cada pago de tratamiento genera un cashback: se aprueba solo si así lo configuraste; si no, queda por aprobar y puedes aprobarlo, rechazarlo o cambiar el monto.",
-      "El paciente usa su saldo eligiendo Cashback como forma de pago, y puede transferirlo a un conocido o familiar que ya sea paciente (también lo apruebas tú).",
+      "Cada pago de tratamiento genera una recompensa: se aprueba sola si así lo configuraste; si no, queda por aprobar y puedes aprobarla, rechazarla o cambiar el monto.",
+      "El paciente usa su saldo eligiendo Recompensas como forma de pago, y puede transferirlo a un conocido o familiar que ya sea paciente (también lo apruebas tú).",
     ],
   },
   facturacion: {

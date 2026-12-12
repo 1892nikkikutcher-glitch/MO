@@ -357,7 +357,7 @@ export default function AttentionAlerts({ rango }: { rango: RangoPeriodo }) {
     alertas.push({
       key: "cashback-por-aprobar",
       emoji: "💰",
-      texto: `${cashbackPorAprobar} movimiento(s) de cashback esperan tu aprobación`,
+      texto: `${cashbackPorAprobar} movimiento(s) de recompensas esperan tu aprobación`,
       prioridad: "media",
       categoria: "financiero",
       onClick: () => irAPagina("cashback"),

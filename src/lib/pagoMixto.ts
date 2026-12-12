@@ -6,6 +6,7 @@
  * Lógica pura, sin React ni Firestore. */
 
 import { redondearDinero } from "./dinero";
+import { etiquetaFormaPago } from "./formaPagoRecompensas";
 import { formatCurrency, type LineaPago, type Pago } from "./patientData";
 
 /** Reparte las líneas de dinero de un cobro entre dos pagos: la segunda forma se lleva `montoSegunda` (tomado desde la
@@ -53,7 +54,7 @@ export function combinarPagosParaRecibo(pagos: Pago[]): Pago {
   const { clavePago: _clave, saldoAFavorAplicado: _favor, ...sinOpcionales } = base;
   return {
     ...sinOpcionales,
-    formaPago: pagos.map((p) => `${p.formaPago} ${formatCurrency(p.total)}`).join(" + "),
+    formaPago: pagos.map((p) => `${etiquetaFormaPago(p.formaPago)} ${formatCurrency(p.total)}`).join(" + "),
     lineas: [...juntas.values()],
     total: redondearDinero(pagos.reduce((s, p) => s + p.total, 0)),
     facturar: pagos.some((p) => p.facturar),

@@ -12,6 +12,7 @@ import {
   type DevolucionPago,
 } from "@/lib/patientData";
 import { usePatientData } from "@/context/PatientDataContext";
+import { etiquetaFormaPago } from "@/lib/formaPagoRecompensas";
 import FirmaCanvas from "@/components/FirmaCanvas";
 import ReciboPagoPanel from "@/components/ReciboPagoPanel";
 import RegistrarDevolucionDialog from "@/components/RegistrarDevolucionDialog";
@@ -728,7 +729,7 @@ export function AgregarPagoDialog({
           <h2 className="text-lg font-semibold text-ink">Cobro cubierto con saldo a favor</h2>
           <p className="mt-2 text-sm text-ink/70">
             Se aplicaron <span className="font-semibold text-success">{formatCurrency(saldoAFavorUsado)}</span> del saldo a favor de {patientName}
-            {cashbackUsado > 0 ? ` y ${formatCurrency(cashbackUsado)} de Cashback` : ""}. No hay nada que cobrar hoy.
+            {cashbackUsado > 0 ? ` y ${formatCurrency(cashbackUsado)} de Recompensas` : ""}. No hay nada que cobrar hoy.
           </p>
           <button onClick={onClose} className="mt-5 w-full rounded-lg border border-accent/60 bg-accent/15 py-2.5 text-sm font-semibold text-accent transition-colors hover:bg-accent/25">
             Listo
@@ -752,13 +753,13 @@ export function AgregarPagoDialog({
           )}
           {cashbackUsado > 0 && (
             <p className="mb-4 rounded-lg border border-success/40 bg-success/10 px-3 py-2 text-sm text-success print:hidden">
-              Se aplicaron <span className="font-semibold">{formatCurrency(cashbackUsado)}</span> de Cashback a este cobro (queda registrado como un pago aparte).
+              Se aplicaron <span className="font-semibold">{formatCurrency(cashbackUsado)}</span> de Recompensas a este cobro (queda registrado como un pago aparte).
               {esFormaPagoCashback(pagoGuardado.formaPago) ? " Lo cubrió por completo." : " El recibo de abajo es por lo que se pagó con " + pagoGuardado.formaPago + "."}
             </p>
           )}
           {acumulaHoy > 0 && (
             <p className="mb-4 rounded-lg border border-success/40 bg-success/10 px-3 py-2 text-sm text-success print:hidden">
-              Hoy acumulaste <span className="font-semibold">{formatCurrency(acumulaHoy)}</span> de Cashback para tu próxima atención. Se libera a partir de mañana{cashbackConfig.aprobarAutomaticamente ? "" : ", una vez aprobado"}.
+              Hoy acumulaste <span className="font-semibold">{formatCurrency(acumulaHoy)}</span> de Recompensas para tu próxima atención. Se libera a partir de mañana{cashbackConfig.aprobarAutomaticamente ? "" : ", una vez aprobado"}.
             </p>
           )}
           <ReciboPagoPanel
@@ -1070,7 +1071,7 @@ export function AgregarPagoDialog({
                       onChange={(e) => setUsarCashback(e.target.checked)}
                       className="h-4 w-4 accent-accent"
                     />
-                    El paciente acepta usar su Cashback
+                    El paciente acepta usar sus Recompensas
                   </label>
                   {usarCashback &&
                     (maxCashbackAhora > 0 ? (
@@ -1082,7 +1083,7 @@ export function AgregarPagoDialog({
                           max={maxCashbackAhora}
                           value={cashbackTexto}
                           placeholder={String(maxCashbackAhora)}
-                          aria-label="Cashback a aplicar"
+                          aria-label="Recompensas a aplicar"
                           onChange={(e) => setCashbackTexto(e.target.value)}
                           className="w-20 rounded-md border border-edge/10 bg-field px-1.5 py-1 text-right text-sm text-ink outline-none focus:border-accent/60"
                         />
@@ -1123,7 +1124,7 @@ export function AgregarPagoDialog({
                   Activo para facturar
                 </label>
                 {cashbackConfig.activo && (
-                  <label className="flex items-center gap-2" title="Una promoción, cortesía o tarifa especial no genera ni usa Cashback.">
+                  <label className="flex items-center gap-2" title="Una promoción, cortesía o tarifa especial no genera ni usa Recompensas.">
                     <input
                       type="checkbox"
                       checked={sinCashback}
@@ -1160,7 +1161,7 @@ export function AgregarPagoDialog({
                     </div>
                     {cashbackDisponible > 0 && (
                       <div className={`flex items-baseline justify-between ${cashbackAplicado > 0 ? "text-success" : "text-ink/40"}`}>
-                        <span>Cashback</span>
+                        <span>Recompensas</span>
                         <span>
                           {cashbackAplicado > 0 ? "−" : ""}
                           {formatCurrency(cashbackAplicado)}
@@ -1347,8 +1348,8 @@ export default function Pagos({
       r.resultado === "sin-espacio"
         ? "No se otorgó: el paciente ya tiene el saldo máximo acumulable."
         : r.resultado === "recortado"
-        ? `Se otorgaron ${formatCurrency(r.monto)} de Cashback (limitado al saldo máximo acumulable).`
-        : `Se otorgaron ${formatCurrency(r.monto)} de Cashback por el pago del ${pago.fecha}.`
+        ? `Se otorgaron ${formatCurrency(r.monto)} de Recompensas (limitado al saldo máximo acumulable).`
+        : `Se otorgaron ${formatCurrency(r.monto)} de Recompensas por el pago del ${pago.fecha}.`
     );
   };
   const [reciboAbierto, setReciboAbierto] = useState<Pago | null>(null);
@@ -1495,16 +1496,16 @@ export default function Pagos({
         )}
         {mostrarCashback && (
           <div className="rounded-xl border border-success/30 bg-success/5 p-4">
-            <div className="text-[11px] uppercase tracking-wide text-ink/40">Cashback disponible</div>
+            <div className="text-[11px] uppercase tracking-wide text-ink/40">Recompensas disponibles</div>
             <div className="mt-1 flex items-center justify-between gap-2">
               <div className="text-lg font-bold text-success">{formatCurrency(saldoCashback.disponible)}</div>
               {saldoCashback.disponible > 0 && (
                 <button
                   onClick={() => abrirAgregarPago(FORMA_PAGO_CASHBACK)}
-                  title="Registrar un pago usando el saldo de Cashback del paciente"
+                  title="Registrar un pago usando el saldo de Recompensas del paciente"
                   className="rounded-lg border border-success/50 bg-success/10 px-2.5 py-1 text-[11px] font-semibold text-success transition-colors hover:bg-success/20"
                 >
-                  Usar Cashback
+                  Usar Recompensas
                 </button>
               )}
             </div>
@@ -1575,7 +1576,7 @@ export default function Pagos({
                     {pago.lineas.length > 0 ? pago.lineas.map((l) => l.label).join(", ") : "—"}
                   </td>
                   <td className="px-6 py-3 text-ink/70">
-                    {pago.formaPago}
+                    {etiquetaFormaPago(pago.formaPago)}
                     {pago.clavePago && <span className="block text-[11px] text-ink/40">Clave: {pago.clavePago}</span>}
                   </td>
                   <td className="px-6 py-3 text-ink/70">{pago.medico}</td>
@@ -1627,7 +1628,7 @@ export default function Pagos({
                       {mostrarCashback && puedeOtorgarCashback(pago, cashbackMovimientos, cashbackConfig) && (
                         <button
                           onClick={() => otorgarCashback(pago)}
-                          title="Otorgar el Cashback de este pago (no se había generado)"
+                          title="Otorgar las Recompensas de este pago (no se habían generado)"
                           className="flex h-7 w-7 items-center justify-center rounded-full border border-success/30 text-xs text-success/70 transition-colors hover:border-success hover:text-success"
                         >
                           💰

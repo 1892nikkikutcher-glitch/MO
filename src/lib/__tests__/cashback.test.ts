@@ -362,9 +362,17 @@ describe("reglas del Cashback", () => {
 });
 
 describe("pagos guardados con el nombre anterior de la forma de pago", () => {
-  it("un pago hecho con 'Saldo Sonríe' sigue sin generar cashback ni repartirse como dinero", async () => {
-    const { esFormaPagoCashback } = await import("../cashback");
+  it("un pago hecho con 'Saldo Sonríe' o 'Cashback' sigue sin generar recompensas ni repartirse como dinero", async () => {
+    const { esFormaPagoCashback, FORMA_PAGO_CASHBACK } = await import("../cashback");
+    const { etiquetaFormaPago } = await import("../formaPagoRecompensas");
+    expect(etiquetaFormaPago("Cashback")).toBe("Recompensas");
+    expect(etiquetaFormaPago("Saldo Sonríe")).toBe("Recompensas");
+    expect(etiquetaFormaPago("Efectivo")).toBe("Efectivo");
+    expect(FORMA_PAGO_CASHBACK).toBe("Recompensas");
+    expect(esFormaPagoCashback("Recompensas")).toBe(true);
     expect(esFormaPagoCashback("Cashback")).toBe(true);
+    const anterior = pago("c", "20/10/2026", [{ monto: 300 }], "Cashback");
+    expect(baseCashbackDePago(anterior)).toBe(0);
     expect(esFormaPagoCashback("Saldo Sonríe")).toBe(true);
     expect(esFormaPagoCashback("Efectivo")).toBe(false);
     const viejo = pago("v", "20/10/2026", [{ monto: 300 }], "Saldo Sonríe");

@@ -102,7 +102,7 @@ const expedienteTabs = [
   "Plan de Tratamiento y Presupuesto",
   "Pagos",
   "Membresía",
-  "Cashback",
+  "Recompensas",
   "Fotografías",
   "Laboratorios",
   "Listado de Citas",
@@ -1326,7 +1326,7 @@ export default function Expediente({
 
   useEffect(() => {
     if (activeTab === "Pagos" && !puedeCobrar) setActiveTab(expedienteTabs[0]);
-    if (activeTab === "Cashback" && miRol !== "admin") setActiveTab(expedienteTabs[0]);
+    if (activeTab === "Recompensas" && miRol !== "admin") setActiveTab(expedienteTabs[0]);
     if (!pestanaPermitida(activeTab, miRol, permisoClinico)) setActiveTab(expedienteTabs[0]);
   }, [activeTab, puedeCobrar, miRol, permisoClinico]);
 
@@ -1532,7 +1532,7 @@ export default function Expediente({
   };
 
   const tabsVisibles = expedienteTabs.filter(
-    (tab) => (tab !== "Pagos" || puedeCobrar) && (tab !== "Cashback" || miRol === "admin") && pestanaPermitida(tab, miRol, permisoClinico)
+    (tab) => (tab !== "Pagos" || puedeCobrar) && (tab !== "Recompensas" || miRol === "admin") && pestanaPermitida(tab, miRol, permisoClinico)
   );
 
   return (
@@ -1935,7 +1935,7 @@ export default function Expediente({
               )}
             </div>
           )}
-          {activeTab === "Cashback" && <CashbackPaciente patientId={patient.id} patientName={patient.name} />}
+          {activeTab === "Recompensas" && <CashbackPaciente patientId={patient.id} patientName={patient.name} />}
           {activeTab === "Laboratorios" && <Laboratorios patientId={patient.id} />}
           {activeTab === "Notas de Evolución y Seguimiento" && (
             <NotasEvolucionTab patientId={patient.id} citaId={initialCitaId} />
@@ -1964,7 +1964,7 @@ export default function Expediente({
             activeTab !== "Fotografías" &&
             activeTab !== "Pagos" &&
             activeTab !== "Membresía" &&
-            activeTab !== "Cashback" &&
+            activeTab !== "Recompensas" &&
             activeTab !== "Consentimientos Informados" &&
             activeTab !== "Laboratorios" &&
             activeTab !== "Notas de Evolución y Seguimiento" &&

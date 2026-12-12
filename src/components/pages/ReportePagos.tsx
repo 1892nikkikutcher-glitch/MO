@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
+import { etiquetaFormaPago } from "@/lib/formaPagoRecompensas";
 import { direccionConTelefono } from "@/lib/telefonoConsultorio";
 import { formatCurrency, type Pago } from "@/lib/patientData";
 import type { PagoRealizado } from "@/lib/pagosRealizados";
@@ -228,7 +229,7 @@ export default function ReportePagos() {
                       {r.pago.lineas.length > 0 ? r.pago.lineas.map((l) => l.label).join(", ") : "—"}
                     </td>
                     <td className="px-6 py-3 text-ink/60">{r.pago.medico}</td>
-                    <td className="px-6 py-3 text-ink/60">{r.pago.formaPago}</td>
+                    <td className="px-6 py-3 text-ink/60">{etiquetaFormaPago(r.pago.formaPago)}</td>
                     <td className="px-6 py-3 text-right font-semibold text-success">
                       {formatCurrency(r.pago.total)}
                     </td>

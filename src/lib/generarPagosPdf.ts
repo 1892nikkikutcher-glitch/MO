@@ -1,4 +1,5 @@
 import { ConstructorPdf, dineroPdf, fechaPdf, nombreArchivoPdf } from "./pdfDocumento";
+import { etiquetaFormaPago } from "./formaPagoRecompensas";
 import type { PagoEliminado } from "./pagosEliminados";
 import type { PagoRealizado } from "./pagosRealizados";
 
@@ -47,7 +48,7 @@ export async function generarPagosPdf(datos: DatosPagosPdf): Promise<{ blob: Blo
       { titulo: "Monto", ancho: 1.3, alinear: "derecha" },
     ],
     [
-      ...datos.realizados.map((r) => [r.pago.fecha, r.patientName, conceptos(r.pago.lineas), r.pago.medico, r.pago.formaPago, dineroPdf(r.pago.total)]),
+      ...datos.realizados.map((r) => [r.pago.fecha, r.patientName, conceptos(r.pago.lineas), r.pago.medico, etiquetaFormaPago(r.pago.formaPago), dineroPdf(r.pago.total)]),
       ...(datos.realizados.length > 0 ? [{ celdas: ["Total del periodo", "", "", "", "", dineroPdf(totalRealizados)], negrita: true, relleno: true }] : []),
     ],
     { vacio: "No hay pagos registrados en este periodo." }

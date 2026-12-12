@@ -44,7 +44,7 @@ describe("mensaje de saldo", () => {
 
   it("si no tiene saldo, le cuenta cómo acumular", () => {
     const m = mensajeSaldoWhatsApp({ paciente: "Ana", clinica: "X", saldo: { disponible: 0, porLiberar: 0, proximoAVencer: null }, config: cashbackConfigInicial });
-    expect(m).toContain("no tienes Cashback");
+    expect(m).toContain("no tienes recompensas");
     expect(m).toContain("5%");
   });
 
@@ -61,7 +61,7 @@ describe("cashback en el recordatorio de la cita", () => {
     const linea = lineaCashbackRecordatorio({ disponible: 100, porLiberar: 60, proximoAVencer: { fecha: "2027-10-26", monto: 160 } }, cashbackConfigInicial);
     expect(linea.startsWith("\n\n")).toBe(true);
     expect(linea).toContain("*$160*");
-    expect(linea).toContain("cashback");
+    expect(linea).toContain("recompensas");
     expect(linea).toContain("hasta 20% de tu atención");
     expect(linea).toContain("$500 por visita");
     expect(linea).toContain("26 de octubre de 2027");
@@ -97,7 +97,7 @@ describe("aviso de cashback al cobrar", () => {
   it("con saldo disponible dice cuánto tiene, sus límites y deja usarlo", () => {
     const aviso = avisoCashbackEnPago({ ...sinSaldo, disponible: 350, proximoAVencer: { fecha: "2027-10-26", monto: 350 } }, config);
     expect(aviso?.puedeUsar).toBe(true);
-    expect(aviso?.titulo).toBe("Este paciente tiene $350 de Cashback disponible.");
+    expect(aviso?.titulo).toBe("Este paciente tiene $350 de recompensas disponibles.");
     expect(aviso?.detalle.join(" ")).toContain("hasta 20% del valor de la atención, máximo $500 por visita");
     expect(aviso?.detalle.join(" ")).toContain("Vence el 26 de octubre de 2027");
   });

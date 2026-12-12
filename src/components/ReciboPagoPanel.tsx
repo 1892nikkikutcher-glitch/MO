@@ -75,7 +75,7 @@ export default function ReciboPagoPanel({
     const total = s.disponible + s.porLiberar;
     if (!cashbackConfig.activo && total <= 0) return "";
     const vence = s.proximoAVencer ? ` · vence el ${s.proximoAVencer.fecha.split("-").reverse().join("/")}` : "";
-    return `Cashback: $${total.toLocaleString("es-MX", { maximumFractionDigits: 2 })}${vence}`;
+    return `Recompensas: $${total.toLocaleString("es-MX", { maximumFractionDigits: 2 })}${vence}`;
   };
 
   // Estado de cuenta del paciente con este pago incluido. Llega por los listeners un instante después de registrar el

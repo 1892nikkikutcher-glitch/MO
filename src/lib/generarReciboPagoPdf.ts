@@ -1,5 +1,6 @@
 import jsPDF from "jspdf";
 import { cargarImagen, type ImagenCargada } from "./imagenesPdf";
+import { etiquetaFormaPago } from "./formaPagoRecompensas";
 import { formatFechaLarga, formatHora12 } from "./formatosWhatsapp";
 import type { Pago, PerfilDoctor } from "./patientData";
 import type { ResumenCuentaRecibo } from "./resumenCuentaRecibo";
@@ -93,7 +94,7 @@ export async function generarReciboPagoPdf(datos: DatosReciboPagoPdf): Promise<B
   datoFila("Paciente:", datos.pacienteNombre);
   datoFila("Fecha:", pago.fecha);
   datoFila("Médico:", pago.medico);
-  datoFila("Forma de pago:", pago.formaPago);
+  datoFila("Forma de pago:", etiquetaFormaPago(pago.formaPago));
   if (pago.clavePago) datoFila("Clave de pago:", pago.clavePago);
 
   y += 4;

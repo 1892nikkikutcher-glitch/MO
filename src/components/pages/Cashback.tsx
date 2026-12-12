@@ -111,7 +111,7 @@ export default function Cashback() {
   const terminos = useMemo(() => terminosCashback(cashbackConfig), [cashbackConfig]);
 
   if (miRol !== "admin") {
-    return <div className="rounded-2xl border border-edge/10 bg-surface p-10 text-center text-sm text-ink/50">El Cashback lo administra el administrador de la clínica.</div>;
+    return <div className="rounded-2xl border border-edge/10 bg-surface p-10 text-center text-sm text-ink/50">Las Recompensas las administra el administrador de la clínica.</div>;
   }
 
   const cambiar = (cambios: Partial<FormConfig>) => {
@@ -133,7 +133,7 @@ export default function Cashback() {
     if (
       porcentaje !== cashbackConfig.porcentaje &&
       !window.confirm(
-        `El porcentaje de Cashback de todos los días pasará de ${cashbackConfig.porcentaje}% a ${porcentaje}% en los pagos nuevos, desde hoy.\n\n` +
+        `El porcentaje de Recompensas de todos los días pasará de ${cashbackConfig.porcentaje}% a ${porcentaje}% en los pagos nuevos, desde hoy.\n\n` +
           "Si solo quieres otro porcentaje para un día o un periodo, usa «Fechas con otro porcentaje», más abajo.\n\n¿Guardar el cambio?"
       )
     ) {
@@ -176,7 +176,7 @@ export default function Cashback() {
     setErrorFechas("");
   };
   const guardarFechas = () => {
-    if (fechas.some((f) => f.porcentaje.trim() === "")) return setErrorFechas("Escribe el porcentaje de cada fecha (0 = ese día no genera cashback).");
+    if (fechas.some((f) => f.porcentaje.trim() === "")) return setErrorFechas("Escribe el porcentaje de cada fecha (0 = ese día no genera recompensas).");
     const reglas: PorcentajeCashbackPorFecha[] = fechas.map((f) => ({
       id: f.id,
       desde: f.desde,
@@ -216,10 +216,10 @@ export default function Cashback() {
   return (
     <div className="space-y-6">
       <div className="rounded-2xl border border-edge/10 bg-surface p-6">
-        <h3 className="text-sm font-semibold uppercase tracking-wide text-ink/60">Programa Cashback</h3>
+        <h3 className="text-sm font-semibold uppercase tracking-wide text-ink/60">Programa Recompensas</h3>
         <p className="mt-1 text-xs text-ink/40">
-          Un porcentaje de lo que el paciente paga en sus tratamientos vuelve como saldo para su siguiente tratamiento. Cada cashback ganado te llega aquí para aprobarlo, rechazarlo o cambiar su
-          monto antes de que el paciente pueda usarlo.
+          Un porcentaje de lo que el paciente paga en sus tratamientos vuelve como saldo para su siguiente tratamiento. Cada recompensa ganada te llega aquí para aprobarla, rechazarla o cambiar su
+          monto antes de que el paciente pueda usarla.
         </p>
 
         <h4 className="mb-2 mt-5 text-[11px] font-semibold uppercase tracking-wide text-ink/50">Cuánto gana el paciente</h4>
@@ -230,7 +230,7 @@ export default function Cashback() {
               <input type="number" min={0} max={100} step="0.5" value={form.porcentaje} onChange={(e) => cambiar({ porcentaje: e.target.value })} className={inputClass} />
               <span className="text-sm text-ink/60">%</span>
             </div>
-            <p className="mt-1 text-[11px] text-ink/40">Por cada $1,000 efectivamente pagados, {formatCurrency(ejemplo)} de Cashback.</p>
+            <p className="mt-1 text-[11px] text-ink/40">Por cada $1,000 efectivamente pagados, {formatCurrency(ejemplo)} de Recompensas.</p>
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-ink/60">Saldo máximo acumulable ($)</label>
@@ -240,7 +240,7 @@ export default function Cashback() {
           <div>
             <label className="mb-1 block text-xs font-medium text-ink/60">Vigencia del saldo (meses)</label>
             <input type="number" min={0} step="1" value={form.vigenciaMeses} onChange={(e) => cambiar({ vigenciaMeses: e.target.value })} className={inputClass} />
-            <p className="mt-1 text-[11px] text-ink/40">Cuenta desde que ganó el cashback. 0 = no vence.</p>
+            <p className="mt-1 text-[11px] text-ink/40">Cuenta desde que ganó la recompensa. 0 = no vence.</p>
           </div>
         </div>
 
@@ -264,10 +264,10 @@ export default function Cashback() {
               <input type="checkbox" checked={form.liberarSiguienteDia} onChange={(e) => cambiar({ liberarSiguienteDia: e.target.checked })} className="h-4 w-4 rounded border-edge/30" />
               Disponible desde la siguiente visita
             </label>
-            <label className="flex items-start gap-2" title="Si está apagado, cada cashback espera tu aprobación aquí y te avisamos en el Inicio.">
+            <label className="flex items-start gap-2" title="Si está apagado, cada recompensa espera tu aprobación aquí y te avisamos en el Inicio.">
               <input type="checkbox" checked={form.aprobarAutomaticamente} onChange={(e) => cambiar({ aprobarAutomaticamente: e.target.checked })} className="mt-0.5 h-4 w-4 rounded border-edge/30" />
               <span>
-                Aprobar cada cashback automáticamente
+                Aprobar cada recompensa automáticamente
                 <span className="block text-[11px] text-ink/50">Recomendado: no tienes que revisar nada.</span>
               </span>
             </label>
@@ -283,8 +283,8 @@ export default function Cashback() {
         </div>
 
         <p className="mt-4 text-[11px] text-ink/40">
-          Genera cashback solo lo pagado en tratamientos (no membresías) y lo pagado con Cashback no genera más. Para promociones, cortesías o tarifas especiales, marca la casilla «Promoción, cortesía o tarifa especial» al
-          registrar el pago. Si un tratamiento incluye laboratorio, cambia el monto al aprobarlo para que cuente solo los honorarios clínicos. Un cambio de reglas aplica a los pagos nuevos; el saldo ya
+          Solo genera recompensas lo pagado en tratamientos (no membresías), y lo pagado con Recompensas no genera más. Para promociones, cortesías o tarifas especiales, marca la casilla «Promoción, cortesía o tarifa especial» al
+          registrar el pago. Si un tratamiento incluye laboratorio, cambia el monto al aprobarla para que cuente solo los honorarios clínicos. Un cambio de reglas aplica a los pagos nuevos; el saldo ya
           generado conserva su monto.
         </p>
         <div className="mt-4 flex items-center gap-3">
@@ -300,7 +300,7 @@ export default function Cashback() {
         <h3 className="text-sm font-semibold uppercase tracking-wide text-ink/60">Fechas con otro porcentaje</h3>
         <p className="mt-1 text-xs text-ink/40">
           Para una promoción de un día o de un periodo (el Buen Fin, un aniversario…), pon aquí el porcentaje y las fechas. Cuenta según la fecha del pago; los demás días se usa el porcentaje general ({cashbackConfig.porcentaje}%), sin que
-          tengas que cambiarlo ni regresarlo después. Un 0 significa que ese día no genera cashback.
+          tengas que cambiarlo ni regresarlo después. Un 0 significa que ese día no genera recompensas.
         </p>
         <p className="mt-2 text-xs text-ink/60">
           Hoy se aplica <span className="font-semibold text-ink">{porcentajeHoy}%</span>
@@ -364,12 +364,12 @@ export default function Cashback() {
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-xl border border-edge/10 bg-inset p-4" title="Todo el cashback que se ha dado a los pacientes (aprobado), desde que empezó el programa.">
+        <div className="rounded-xl border border-edge/10 bg-inset p-4" title="Todas las recompensas que se han dado a los pacientes (aprobadas), desde que empezó el programa.">
           <div className="text-[11px] uppercase tracking-wide text-ink/40">Total otorgado</div>
           <div className="mt-1 text-xl font-bold text-ink">{formatCurrencyEntero(totales.otorgado)}</div>
           <div className="mt-0.5 text-[11px] text-ink/50">Lo que has regalado en total</div>
         </div>
-        <div className="rounded-xl border border-edge/10 bg-inset p-4" title="Lo que los pacientes ya usaron para pagar con cashback.">
+        <div className="rounded-xl border border-edge/10 bg-inset p-4" title="Lo que los pacientes ya usaron para pagar con recompensas.">
           <div className="text-[11px] uppercase tracking-wide text-ink/40">Usado por pacientes</div>
           <div className="mt-1 text-xl font-bold text-ink">{formatCurrencyEntero(totales.usado)}</div>
           <div className="mt-0.5 text-[11px] text-ink/50">{totales.otorgado > 0 ? `${Math.round((totales.usado / totales.otorgado) * 100)}% de lo otorgado` : "Todavía nada"}</div>
@@ -398,11 +398,11 @@ export default function Cashback() {
           )}
         </div>
         <p className="mt-1 text-xs text-ink/50">
-          Aprobar sirve para que tú decidas si un cashback corresponde (por ejemplo, si fue una promoción o si el tratamiento incluía laboratorio) antes de que el paciente pueda usarlo.{" "}
-          {cashbackConfig.aprobarAutomaticamente ? "Con la aprobación automática encendida, el cashback nuevo se aprueba solo y aquí solo quedan las transferencias." : "Con la aprobación automática apagada, cada cashback espera aquí."}
+          Aprobar sirve para que tú decidas si una recompensa corresponde (por ejemplo, si fue una promoción o si el tratamiento incluía laboratorio) antes de que el paciente pueda usarla.{" "}
+          {cashbackConfig.aprobarAutomaticamente ? "Con la aprobación automática encendida, las recompensas nuevas se aprueban solas y aquí solo quedan las transferencias." : "Con la aprobación automática apagada, cada recompensa espera aquí."}
         </p>
         {pendientes.length === 0 ? (
-          <p className="py-6 text-center text-sm text-ink/40">No hay cashback ni transferencias esperando tu decisión.</p>
+          <p className="py-6 text-center text-sm text-ink/40">No hay recompensas ni transferencias esperando tu decisión.</p>
         ) : (
           <ul className="mt-2">
             {pendientes.map((m) => (
@@ -447,7 +447,7 @@ export default function Cashback() {
           </span>
         </div>
         {saldos.length === 0 ? (
-          <p className="py-6 text-center text-sm text-ink/40">Nadie tiene Cashback todavía.</p>
+          <p className="py-6 text-center text-sm text-ink/40">Nadie tiene Recompensas todavía.</p>
         ) : (
           <div className="mt-3 overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -466,7 +466,7 @@ export default function Cashback() {
                 {saldos.map((s) => (
                   <tr key={s.id} className="border-b border-edge/5 last:border-0">
                     <td className="py-2">
-                      <button onClick={() => irAExpediente(s.id, "Cashback")} className="text-left font-medium text-ink/80 underline decoration-ink/20 underline-offset-2 hover:text-accent">
+                      <button onClick={() => irAExpediente(s.id, "Recompensas")} className="text-left font-medium text-ink/80 underline decoration-ink/20 underline-offset-2 hover:text-accent">
                         {s.nombre || "Paciente"}
                       </button>
                     </td>

@@ -37,7 +37,7 @@ describe("guiaPrimerPaciente — pasos", () => {
       "Plan de Tratamiento y Presupuesto",
       "Pagos",
       "Membresía",
-      "Cashback",
+      "Recompensas",
       "Fotografías",
       "Laboratorios",
       "Listado de Citas",
@@ -55,13 +55,13 @@ describe("guiaPrimerPaciente — pasos", () => {
     }
   });
 
-  it("quien no ve las finanzas no recibe Pagos ni Cashback; el administrador sí", () => {
+  it("quien no ve las finanzas no recibe Pagos ni Recompensas; el administrador sí", () => {
     const sinFinanzas = pasosGuiaParaRol("colaborador", false).map((p) => p.pestana);
     expect(sinFinanzas).not.toContain("Pagos");
-    expect(sinFinanzas).not.toContain("Cashback");
+    expect(sinFinanzas).not.toContain("Recompensas");
     const admin = pasosGuiaParaRol("admin", true).map((p) => p.pestana);
     expect(admin).toContain("Pagos");
-    expect(admin).toContain("Cashback");
+    expect(admin).toContain("Recompensas");
   });
 
   it("marca como hechos solo los pasos que los datos del paciente cubren", () => {

@@ -5,6 +5,7 @@
 
 import { use, useEffect, useState } from "react";
 import { generarReciboPagoPdf } from "@/lib/generarReciboPagoPdf";
+import { etiquetaFormaPago } from "@/lib/formaPagoRecompensas";
 import { slugify } from "@/lib/textoNombre";
 import type { ReciboPublico } from "@/lib/recibosCompartidos";
 import type { Pago } from "@/lib/patientData";
@@ -105,7 +106,7 @@ export default function ReciboPublicoPage({ params }: { params: Promise<{ token:
                 <span className="text-lg tabular-nums text-success">{dinero(estado.recibo.pago.total)}</span>
               </li>
             </ul>
-            <p className="text-xs text-ink/60">Forma de pago: {estado.recibo.pago.formaPago}</p>
+            <p className="text-xs text-ink/60">Forma de pago: {etiquetaFormaPago(estado.recibo.pago.formaPago)}</p>
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <button
