@@ -1993,14 +1993,18 @@ function SalaDelCaso({ interconsulta, onVolver }: { interconsulta: Interconsulta
     "completed",
     "closed",
     "cancelled",
-  ].filter((e) =>
-    puedeTransicionar(
-      interconsulta.estado,
-      e as InterconsultaEstado,
-      tieneJustificacion,
-      interconsulta.tipoInterconsulta ?? "legacy_sin_clasificar"
-    )
-  ) as InterconsultaEstado[];
+  ]
+    // El servidor solo deja aceptar o rechazar al odontólogo destinatario
+    // (conectaEstado.ts); a quien envió el caso no se le ofrecen esos botones.
+    .filter((e) => esDestinatario || (e !== "accepted" && e !== "rejected"))
+    .filter((e) =>
+      puedeTransicionar(
+        interconsulta.estado,
+        e as InterconsultaEstado,
+        tieneJustificacion,
+        interconsulta.tipoInterconsulta ?? "legacy_sin_clasificar"
+      )
+    ) as InterconsultaEstado[];
 
   return (
     <div className="space-y-4">
