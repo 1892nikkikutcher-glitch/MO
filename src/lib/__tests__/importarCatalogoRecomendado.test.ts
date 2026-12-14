@@ -101,6 +101,17 @@ describe("crearProcedimientoDesdeTemplate", () => {
     expect(p.origenPlantillaId).toBe("CON-VAL");
     expect(p.duracionMinutos).toBe(CON_VAL.duracionMinutosSugerida);
   });
+
+  it("una limpieza (por cita) se cobra como procedimiento completo, no por diente", () => {
+    expect(crearProcedimientoDesdeTemplate(PRE_LIM, "2026-01-01T00:00:00.000Z").unidadCobro).toBe("procedimiento");
+  });
+
+  it("lo que se factura por diente no lleva unidad (queda por diente) y las arcadas se cobran por arcada", () => {
+    const porDiente = catalogoRecomendado.find((p) => p.unidadFacturacion === "diente")!;
+    const porArcada = catalogoRecomendado.find((p) => p.unidadFacturacion === "arcada")!;
+    expect(crearProcedimientoDesdeTemplate(porDiente, "2026-01-01T00:00:00.000Z").unidadCobro).toBeUndefined();
+    expect(crearProcedimientoDesdeTemplate(porArcada, "2026-01-01T00:00:00.000Z").unidadCobro).toBe("arcada");
+  });
 });
 
 describe("similitudNombres", () => {

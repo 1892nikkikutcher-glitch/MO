@@ -4,7 +4,8 @@
  * — es lo que se prueba con Vitest. */
 
 import type { Procedimiento } from "./procedimientos";
-import type { PlantillaProcedimiento } from "./catalogoRecomendado";
+import type { PlantillaProcedimiento, UnidadFacturacion } from "./catalogoRecomendado";
+import type { UnidadCobro } from "./patientData";
 
 export type Clasificacion = "nuevo" | "ya_existe" | "posible_duplicado";
 
@@ -117,6 +118,23 @@ export function idDesdeCodigo(codigo: string): string {
   return `proc_${codigo}`;
 }
 
+/** Cómo se cobra en un presupuesto lo que la plantilla factura por `unidadFacturacion`.
+ * Ausente = "diente", el comportamiento de siempre. Una limpieza (por cita) o un
+ * tratamiento completo no se multiplican por dientes; el cuadrante no tiene unidad propia
+ * y se cobra como procedimiento completo. */
+export function unidadCobroDesdeFacturacion(unidad: UnidadFacturacion): UnidadCobro | undefined {
+  switch (unidad) {
+    case "diente":
+      return undefined;
+    case "arcada":
+      return "arcada";
+    case "cita":
+    case "tratamiento":
+    case "cuadrante":
+      return "procedimiento";
+  }
+}
+
 /** Arma el procedimiento real (sin id) que se va a escribir en Firestore a
  * partir de una plantilla — sin precios, listo para que la clínica los
  * configure. */
@@ -124,7 +142,9 @@ export function crearProcedimientoDesdeTemplate(
   plantilla: PlantillaProcedimiento,
   ahora: string
 ): Omit<Procedimiento, "id"> {
+  const unidadCobro = unidadCobroDesdeFacturacion(plantilla.unidadFacturacion);
   return {
+    ...(unidadCobro ? { unidadCobro } : {}),
     nombre: plantilla.nombre,
     especialidad: plantilla.especialidadSugerida,
     costoPaciente: 0,

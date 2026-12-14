@@ -428,6 +428,7 @@ function FormularioNota({
   const [errorConflicto, setErrorConflicto] = useState<string | null>(null);
 
   const { citas } = usePatientData();
+  const citaDeLaNota = citaId ? citas.find((c) => c.id === citaId) : undefined;
   const [motivoNoSePresento, setMotivoNoSePresento] = useState<MotivoNotaAdministrativa | null>(null);
   const [citaNoSePresentoId, setCitaNoSePresentoId] = useState<string | null>(null);
 
@@ -514,6 +515,15 @@ function FormularioNota({
         </div>
         <EstadoGuardadoIndicador estado={estadoGuardado} onReintentar={reintentarSincronizacion} />
       </div>
+
+      {citaDeLaNota && (
+        <p className="rounded-lg border border-edge/10 bg-surface px-3 py-2 text-xs text-ink/60">
+          Nota de la cita del{" "}
+          <span className="font-medium text-ink">{formatFechaCita(citaDeLaNota.fecha)}</span> a las {citaDeLaNota.horaInicio}
+          {citaDeLaNota.tratamientos.length > 0 && <> · {citaDeLaNota.tratamientos.join(", ")}</>}
+          {nota.encabezado.medico && <> · {nota.encabezado.medico}</>}
+        </p>
+      )}
 
       <div className="flex items-center gap-2 text-sm">
         <label className="text-ink/50">Atiende:</label>

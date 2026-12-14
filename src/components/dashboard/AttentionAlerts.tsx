@@ -22,6 +22,8 @@ import { ajustePendiente, type ConfigAjustePrecios } from "@/lib/ajustePreciosIn
 import { EVENTO_INICIAR_GUIA } from "@/components/GuiaPrimerPaciente";
 import LaboratoriosPendientesPanel from "./LaboratoriosPendientesPanel";
 import SolicitarInstalacionModal, { claveInstalacionSolicitada } from "@/components/SolicitarInstalacionModal";
+import { usePrivacidad } from "@/context/PrivacidadContext";
+import DocumentacionPendientePanel, { type AtencionPendiente } from "./DocumentacionPendientePanel";
 
 // Los pacientes y las citas llegan por suscripción: antes de este tiempo "no hay pacientes" puede ser solo "no ha cargado".
 const ESPERA_DATOS_MS = 2500;
@@ -112,6 +114,10 @@ export default function AttentionAlerts({ rango }: { rango: RangoPeriodo }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [miRol]);
   const [mostrarLaboratorios, setMostrarLaboratorios] = useState(false);
+  const [listaDocumentacion, setListaDocumentacion] = useState<{ titulo: string; atenciones: AtencionPendiente[] } | null>(null);
+  // Con las cifras ocultas, los importes de las alertas también se enmascaran (igual que en las tarjetas).
+  const { oculto: cifrasOcultas } = usePrivacidad();
+  const monto = (n: number) => (cifrasOcultas ? "••••" : formatCurrency(n));
   const [mostrarInstalacion, setMostrarInstalacion] = useState(false);
   // Quien ya pidió la instalación asistida (en este navegador) deja de ver la oferta.
   const [instalacionPedida, setInstalacionPedida] = useState(true);
@@ -213,6 +219,24 @@ export default function AttentionAlerts({ rango }: { rango: RangoPeriodo }) {
     .filter((x): x is { cita: (typeof citasAtendidasRecientes)[number]; estado: EstadoDocumentacion; dias: number } =>
       x.estado !== null
     );
+
+  // Una sola atención pendiente abre directo su nota; varias, la lista para elegir cuál.
+  const abrirAtenciones = (titulo: string, lista: typeof clasificadas) => {
+    const atenciones: AtencionPendiente[] = lista.map((x) => ({
+      citaId: x.cita.id,
+      patientId: x.cita.patientId as string,
+      paciente: x.cita.paciente,
+      fecha: x.cita.fecha,
+      horaInicio: x.cita.horaInicio,
+      tratamientos: x.cita.tratamientos,
+      dias: x.dias,
+    }));
+    if (atenciones.length === 1) {
+      irAExpediente(atenciones[0].patientId, "Notas de Evolución y Seguimiento", atenciones[0].citaId);
+    } else {
+      setListaDocumentacion({ titulo, atenciones });
+    }
+  };
 
   const sinNota = clasificadas.filter((x) => x.estado === "sin_nota");
   const borrador = clasificadas.filter((x) => x.estado === "borrador");
@@ -368,7 +392,7 @@ export default function AttentionAlerts({ rango }: { rango: RangoPeriodo }) {
     alertas.push({
       key: "saldo",
       emoji: "🔴",
-      texto: `${saldosArr.length} paciente(s) tienen saldo pendiente — ${formatCurrency(saldoTotal)}`,
+      texto: `${saldosArr.length} paciente(s) tienen saldo pendiente — ${monto(saldoTotal)}`,
       prioridad: "alta",
       categoria: "financiero",
       onClick: () => irAPagina("reportes-saldos-pendientes"),
@@ -379,7 +403,7 @@ export default function AttentionAlerts({ rango }: { rango: RangoPeriodo }) {
     alertas.push({
       key: "presupuestos",
       emoji: "🟠",
-      texto: `${presupuestosArr.length} presupuesto(s) esperan seguimiento — ${formatCurrency(presupuestosTotal)}`,
+      texto: `${presupuestosArr.length} presupuesto(s) esperan seguimiento — ${monto(presupuestosTotal)}`,
       prioridad: "media",
       categoria: "financiero",
       onClick: () => irAPagina("reportes-presupuestos"),
@@ -392,7 +416,7 @@ export default function AttentionAlerts({ rango }: { rango: RangoPeriodo }) {
     alertas.push({
       key: "por-facturar",
       emoji: "🟡",
-      texto: `${porFacturar.length} pago(s) esperan su factura — ${formatCurrency(totalDePagos(porFacturar.map((p) => p.registro)))}, el más antiguo ${textoAntiguedad(masAntiguo)}`,
+      texto: `${porFacturar.length} pago(s) esperan su factura — ${monto(totalDePagos(porFacturar.map((p) => p.registro)))}, el más antiguo ${textoAntiguedad(masAntiguo)}`,
       prioridad: masAntiguo > 20 ? "media" : "baja",
       categoria: "financiero",
       onClick: () => irAPagina("facturacion"),
@@ -505,7 +529,7 @@ export default function AttentionAlerts({ rango }: { rango: RangoPeriodo }) {
       texto: `${sinNota.length} atención(es) sin nota de evolución (${rango.label}) — la más antigua ${textoAntiguedad(masAntiguaDias)}`,
       prioridad: prioridadPorAntiguedad(masAntiguaDias),
       categoria: "documentacion",
-      onClick: () => irAPagina("agenda"),
+      onClick: () => abrirAtenciones("Atenciones sin nota de evolución", sinNota),
     });
   }
 
@@ -516,7 +540,7 @@ export default function AttentionAlerts({ rango }: { rango: RangoPeriodo }) {
       texto: `${borrador.length} nota(s) de evolución pendientes de terminar — borrador (${rango.label})`,
       prioridad: "media",
       categoria: "documentacion",
-      onClick: () => irAPagina("agenda"),
+      onClick: () => abrirAtenciones("Notas en borrador", borrador),
     });
   }
 
@@ -527,7 +551,7 @@ export default function AttentionAlerts({ rango }: { rango: RangoPeriodo }) {
       texto: `${listaRevision.length} nota(s) pendientes de revisión/firma (${rango.label})`,
       prioridad: "media",
       categoria: "documentacion",
-      onClick: () => irAPagina("agenda"),
+      onClick: () => abrirAtenciones("Notas pendientes de revisión o firma", listaRevision),
     });
   }
 
@@ -587,6 +611,13 @@ export default function AttentionAlerts({ rango }: { rango: RangoPeriodo }) {
       )}
 
       {mostrarLaboratorios && <LaboratoriosPendientesPanel onClose={() => setMostrarLaboratorios(false)} />}
+      {listaDocumentacion && (
+        <DocumentacionPendientePanel
+          titulo={listaDocumentacion.titulo}
+          atenciones={listaDocumentacion.atenciones}
+          onClose={() => setListaDocumentacion(null)}
+        />
+      )}
       {mostrarInstalacion && clinicUid && (
         <SolicitarInstalacionModal
           clinicUid={clinicUid}

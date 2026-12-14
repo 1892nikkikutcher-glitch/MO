@@ -1227,6 +1227,10 @@ export default function Expediente({
   onBack: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<ExpedienteTab>(expedienteTabs[0]);
+  // La cita con la que se llegó a Notas de Evolución. `initialCitaId` desaparece en cuanto se
+  // aplica la pestaña (onTabApplied), antes de que la pestaña llegue a montarse — por eso se
+  // guarda aquí, hasta que se cambie de pestaña.
+  const [citaIdDeLlegada, setCitaIdDeLlegada] = useState<string | undefined>(undefined);
   // Arrastrar con mouse para desplazar el carrusel de pestañas — el dedo ya
   // lo hace nativo en celular/tablet; esto es para poder usarlo con mouse
   // en computadora.
@@ -1301,6 +1305,8 @@ export default function Expediente({
     confirmarSalirSinGuardar(() => {
       setCambiosSinGuardar(null);
       setActiveTab(tab);
+      // La cita con la que se llegó solo vale para esa visita a Notas de Evolución.
+      setCitaIdDeLlegada(undefined);
     });
   };
 
@@ -1319,10 +1325,11 @@ export default function Expediente({
   useEffect(() => {
     if (initialTab && (expedienteTabs as readonly string[]).includes(initialTab)) {
       setActiveTab(initialTab as ExpedienteTab);
+      setCitaIdDeLlegada(initialCitaId);
       onTabApplied?.();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialTab]);
+  }, [initialTab, initialCitaId]);
 
   useEffect(() => {
     if (activeTab === "Pagos" && !puedeCobrar) setActiveTab(expedienteTabs[0]);
@@ -1938,7 +1945,7 @@ export default function Expediente({
           {activeTab === "Recompensas" && <CashbackPaciente patientId={patient.id} patientName={patient.name} />}
           {activeTab === "Laboratorios" && <Laboratorios patientId={patient.id} />}
           {activeTab === "Notas de Evolución y Seguimiento" && (
-            <NotasEvolucionTab patientId={patient.id} citaId={initialCitaId} />
+            <NotasEvolucionTab key={citaIdDeLlegada ?? "sin-cita"} patientId={patient.id} citaId={citaIdDeLlegada} />
           )}
           {activeTab === "MO Conecta" && (
             <InterconsultasPaciente
