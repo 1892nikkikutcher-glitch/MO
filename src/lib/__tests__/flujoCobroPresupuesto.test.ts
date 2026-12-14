@@ -1,0 +1,159 @@
+import { describe, expect, it } from "vitest";
+import { aceptarPropuesta, calcularCuenta, marcarAvance, renglonesCobrables } from "../cuentaPaciente";
+import { calcularSaldoPendiente } from "../saldosPendientes";
+import { resumenCuentaRecibo } from "../resumenCuentaRecibo";
+import { dividirLineasEnDos, totalDeLineas } from "../pagoMixto";
+import { redondearDinero } from "../dinero";
+import type { LineItem, LineaPago, Pago, SavedBudget } from "../patientData";
+
+/** Verificación del flujo completo presupuesto → aceptación → realizado → cargo → abono, con los
+ * mecanismos de cálculo que ya usa toda la plataforma (una sola fuente: calcularCuenta). */
+
+const renglon = (id: string, price: number): LineItem => ({ id, procedure: `Proc ${id}`, price, teeth: [], note: "" });
+const presupuesto = (id: string, items: LineItem[]): SavedBudget => ({
+  id,
+  folio: id.toUpperCase(),
+  fecha: "01/12/2026",
+  medico: "Dra. López",
+  tipoDePrecio: "Consultorio",
+  especialidad: "Odontología General",
+  diagnostico: "",
+  items,
+  total: items.reduce((s, i) => s + i.price, 0),
+  estado: "pendiente",
+  origen: "propuesta",
+});
+const abono = (id: string, fecha: string, lineas: { tratamientoId: string | null; monto: number; sinAsignar?: boolean }[]): Pago => ({
+  id,
+  fecha,
+  medico: "Dra. López",
+  formaPago: "Efectivo",
+  lineas: lineas.map((l, i) => ({ id: `${id}-l${i}`, folio: null, label: "x", ...l })),
+  total: lineas.reduce((s, l) => s + l.monto, 0),
+  facturar: false,
+  firma: null,
+});
+const aceptar = (ps: SavedBudget[], id: string, modalidad: "al_realizar" | "al_aceptar") =>
+  aceptarPropuesta(ps, id, { modalidad, fechaISO: "2026-12-02" });
+const cuenta = (ps: SavedBudget[], pagos: Pago[] = []) => calcularCuenta(ps, pagos).resumen;
+
+describe("presupuesto de $390 con cobro al realizar", () => {
+  const base = [presupuesto("p1", [renglon("a", 390)])];
+
+  it("pendiente de aceptar → $0 de cargo nuevo (solo propuesto)", () => {
+    expect(cuenta(base)).toMatchObject({ cargos: 0, porCobrar: 0, propuesto: 390 });
+  });
+
+  it("aceptado con cobro al realizar y aún por iniciar → $0 de cargo nuevo", () => {
+    const r = cuenta(aceptar(base, "p1", "al_realizar"));
+    expect(r).toMatchObject({ cargos: 0, porCobrar: 0, aceptadoPendienteDeCobro: 390, saldoPresupuesto: 390 });
+  });
+
+  it("marcado Terminado → un solo cargo de $390", () => {
+    const ps = marcarAvance(aceptar(base, "p1", "al_realizar"), ["a"], "terminado", "2026-12-03");
+    expect(cuenta(ps)).toMatchObject({ cargos: 390, porCobrar: 390, aceptadoPendienteDeCobro: 0 });
+    // marcarlo otra vez no duplica el cargo
+    const otraVez = marcarAvance(ps, ["a"], "terminado", "2026-12-04");
+    expect(cuenta(otraVez)).toMatchObject({ cargos: 390, porCobrar: 390 });
+  });
+
+  it("abono de $150 aplicado a ese cargo → $240 pendientes en el folio", () => {
+    const ps = marcarAvance(aceptar(base, "p1", "al_realizar"), ["a"], "terminado", "2026-12-03");
+    const pagos = [abono("pg1", "04/12/2026", [{ tratamientoId: "a", monto: 150 }])];
+    const { renglones, resumen } = calcularCuenta(ps, pagos);
+    expect(renglones[0]).toMatchObject({ cargo: 390, pagado: 150, porCobrar: 240 });
+    expect(resumen).toMatchObject({ cargos: 390, pagadoACargos: 150, porCobrar: 240, aFavor: 0 });
+    expect(renglonesCobrables(ps, pagos)[0]).toMatchObject({ id: "a", pendiente: 240, tipo: "cargo" });
+  });
+});
+
+describe("aceptado con cobro inmediato", () => {
+  it("genera el cargo al aceptar y NO se duplica al marcar el tratamiento como Terminado", () => {
+    const aceptado = aceptar([presupuesto("p1", [renglon("a", 390)])], "p1", "al_aceptar");
+    expect(cuenta(aceptado)).toMatchObject({ cargos: 390, porCobrar: 390 });
+    const terminado = marcarAvance(aceptado, ["a"], "terminado", "2026-12-03");
+    expect(cuenta(terminado)).toMatchObject({ cargos: 390, porCobrar: 390 });
+  });
+});
+
+describe("varios folios: el saldo concilia por folio, por paciente, en el recibo y en el reporte", () => {
+  const folios = marcarAvance(
+    aceptar(
+      aceptar([presupuesto("f1", [renglon("a", 390), renglon("b", 1000)]), presupuesto("f2", [renglon("c", 500)])], "f1", "al_realizar"),
+      "f2",
+      "al_aceptar"
+    ),
+    ["a", "b"],
+    "terminado",
+    "2026-12-03"
+  );
+  const pagos = [
+    abono("pg1", "04/12/2026", [
+      { tratamientoId: "a", monto: 150 },
+      { tratamientoId: "c", monto: 500 },
+    ]),
+    abono("pg2", "05/12/2026", [{ tratamientoId: null, monto: 100, sinAsignar: true }]), // anticipo sin asignar
+  ];
+
+  it("el saldo por folio suma exactamente el saldo del paciente", () => {
+    const { renglones, resumen } = calcularCuenta(folios, pagos);
+    const porFolio = new Map<string, number>();
+    renglones.forEach((r) => porFolio.set(r.folio, redondearDinero((porFolio.get(r.folio) ?? 0) + r.porCobrar)));
+    expect(porFolio.get("F1")).toBe(1240); // (390 − 150) + 1000
+    expect(porFolio.get("F2")).toBe(0);
+    expect(redondearDinero([...porFolio.values()].reduce((s, v) => s + v, 0))).toBe(resumen.porCobrar);
+    expect(resumen).toMatchObject({ cargos: 1890, pagadoACargos: 650, porCobrar: 1240, aFavor: 100 });
+  });
+
+  it("distingue cotizado, autorizado, lo que ya corresponde cobrar y el pago aplicado", () => {
+    const { renglones } = calcularCuenta(folios, pagos);
+    const a = renglones.find((r) => r.item.id === "a")!;
+    // cotizado = precio del renglón; autorizado = decisión; corresponde cobrar = cargo; aplicado = pagado
+    expect(a).toMatchObject({ price: 390, decision: "aceptado", cargo: 390, pagado: 150, porCobrar: 240 });
+  });
+
+  it("el rollup de saldos del reporte coincide con el saldo del paciente", () => {
+    const rollup = calcularSaldoPendiente(folios, pagos);
+    const { resumen } = calcularCuenta(folios, pagos);
+    expect(rollup).toEqual({ totalPresupuestado: resumen.cargos, totalPagado: resumen.pagadoACargos, saldo: resumen.porCobrar });
+  });
+
+  it("el recibo del último pago muestra el mismo saldo", () => {
+    const r = resumenCuentaRecibo({ presupuestos: folios, pagos, devoluciones: [], pago: pagos[1], citas: [], patientId: "pac" });
+    expect(r).toMatchObject({ totalPresupuestado: 1890, saldo: 1240, aFavor: 100 });
+  });
+
+  it("el recibo de un pago anterior no cambia cuando el paciente sigue pagando", () => {
+    const r = resumenCuentaRecibo({ presupuestos: folios, pagos, devoluciones: [], pago: pagos[0], citas: [], patientId: "pac" });
+    expect(r).toMatchObject({ saldo: 1240, aFavor: 0 });
+  });
+});
+
+describe("excedente de un abono: se aplica el saldo y el resto queda a favor, sin perderse", () => {
+  it("$600 capturados sobre $570 pendientes: $570 al cargo y $30 a favor del paciente", () => {
+    const ps = marcarAvance(aceptar([presupuesto("p1", [renglon("a", 570)])], "p1", "al_realizar"), ["a"], "terminado", "2026-12-03");
+    const pagos = [abono("pg1", "04/12/2026", [{ tratamientoId: "a", monto: 570 }, { tratamientoId: null, monto: 30, sinAsignar: true }])];
+    expect(cuenta(ps, pagos)).toMatchObject({ porCobrar: 0, pagadoACargos: 570, aFavor: 30 });
+  });
+});
+
+describe("pago mixto de $100.25 dividido en $60.15 y $40.10", () => {
+  const lineas: LineaPago[] = [{ id: "l1", tratamientoId: "a", folio: "F1", label: "Resina", monto: 100.25 }];
+
+  it("las dos formas suman exactamente $100.25 (sin residuos de punto flotante)", () => {
+    const { primera, segunda } = dividirLineasEnDos(lineas, 40.1);
+    expect(totalDeLineas(primera)).toBe(60.15);
+    expect(totalDeLineas(segunda)).toBe(40.1);
+    expect(redondearDinero(totalDeLineas(primera) + totalDeLineas(segunda))).toBe(100.25);
+  });
+
+  it("al repartirse sobre varios renglones sigue sumando $100.25", () => {
+    const varias: LineaPago[] = [
+      { id: "l1", tratamientoId: "a", folio: "F1", label: "A", monto: 60.1 },
+      { id: "l2", tratamientoId: "b", folio: "F1", label: "B", monto: 40.15 },
+    ];
+    const { primera, segunda } = dividirLineasEnDos(varias, 40.1);
+    expect(totalDeLineas(primera)).toBe(60.15);
+    expect(totalDeLineas(segunda)).toBe(40.1);
+  });
+});

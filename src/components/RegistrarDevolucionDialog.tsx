@@ -10,6 +10,7 @@ import {
   type DevolucionInput,
   type ItemDevolucionInput,
 } from "@/lib/devolucionesPago";
+import { montoMayorQue, redondearDinero } from "@/lib/dinero";
 import { subirFirmaRecepcionDevolucion, dataUrlABlob } from "@/lib/firmaRecepcionDevolucion";
 import { generarComprobanteDevolucionPdf } from "@/lib/generarComprobanteDevolucionPdf";
 import { abrirVentanaPreviaWhatsapp, enviarPdfPorWhatsapp } from "@/lib/enviarPdfWhatsapp";
@@ -155,6 +156,21 @@ export default function RegistrarDevolucionDialog({
     : null;
 
   const validacion = pago && input ? devolucionValida(input, pago, resumen) : null;
+
+  // El máximo se valida ya en el paso del monto (no hasta el resumen final): contra lo que de verdad queda del pago
+  // original (monto − devoluciones previas) y, al desglosar, contra lo que queda de cada renglón.
+  const excedeDisponible = disponible ? montoMayorQue(montoTotal, disponible.disponible) : false;
+  const renglonesQueExceden = pago
+    ? pago.lineas.filter((l) => {
+        const sel = items[l.id];
+        if (!desglosar || !sel?.seleccionado) return false;
+        const devueltoPrevio = resumen?.devueltoPorLinea[l.id] ?? 0;
+        const restante = Math.max(0, redondearDinero(l.monto - devueltoPrevio));
+        return montoMayorQue(Number(sel.monto) || 0, restante);
+      })
+    : [];
+  const montoNegativo = (desglosar ? itemsAfectados.some((i) => i.montoDevuelto < 0) || Number(montoNoAsignado) < 0 : Number(montoLibre) < 0);
+  const montoNoPermitido = excedeDisponible || renglonesQueExceden.length > 0 || montoNegativo;
 
   const seleccionarPago = (p: Pago) => {
     setPago(p);
@@ -358,11 +374,22 @@ export default function RegistrarDevolucionDialog({
                 <input
                   type="number"
                   min={0}
+                  max={disponible.disponible}
+                  step="0.01"
                   value={montoLibre}
                   onChange={(e) => setMontoLibre(e.target.value)}
                   disabled={tipo === "total"}
-                  className={`${inputClass} ${tipo === "total" ? "cursor-not-allowed opacity-60" : ""}`}
+                  aria-invalid={excedeDisponible}
+                  aria-describedby="devolucion-maximo"
+                  className={`${inputClass} ${tipo === "total" ? "cursor-not-allowed opacity-60" : ""} ${excedeDisponible ? "border-danger/60" : ""}`}
                 />
+                <p id="devolucion-maximo" className={`mt-1 text-xs ${excedeDisponible ? "font-semibold text-danger" : "text-ink/50"}`}>
+                  {excedeDisponible
+                    ? `El monto excede lo disponible. Máximo a devolver de este pago: ${formatCurrency(disponible.disponible)}.`
+                    : `Máximo a devolver de este pago: ${formatCurrency(disponible.disponible)}${
+                        disponible.totalDevuelto > 0 ? ` (ya se devolvieron ${formatCurrency(disponible.totalDevuelto)})` : ""
+                      }.`}
+                </p>
                 <label className="mb-1 mt-3 block text-xs font-medium text-ink/60">¿Qué ocurre con el tratamiento relacionado?</label>
                 <select value={efectoGeneral} onChange={(e) => setEfectoGeneral(e.target.value as EfectoTratamiento)} className={inputClass}>
                   <option value="">Selecciona...</option>
@@ -429,6 +456,13 @@ export default function RegistrarDevolucionDialog({
                 <div className="rounded-lg border border-edge/10 bg-inset px-3 py-2 text-sm">
                   <span className="text-ink/50">Total a devolver: </span>
                   <span className="font-semibold text-ink">{formatCurrency(montoTotal)}</span>
+                  <p className={`mt-1 text-xs ${montoNoPermitido ? "font-semibold text-danger" : "text-ink/50"}`}>
+                    {renglonesQueExceden.length > 0
+                      ? `Excede lo disponible en: ${renglonesQueExceden.map((l) => l.label).join(", ")}.`
+                      : excedeDisponible
+                        ? `El total excede lo disponible. Máximo a devolver de este pago: ${formatCurrency(disponible.disponible)}.`
+                        : `Máximo a devolver de este pago: ${formatCurrency(disponible.disponible)}.`}
+                  </p>
                 </div>
               </div>
             )}
@@ -439,7 +473,7 @@ export default function RegistrarDevolucionDialog({
               </button>
               <button
                 onClick={() => setPaso("metodo")}
-                disabled={montoTotal <= 0}
+                disabled={montoTotal <= 0 || montoNoPermitido}
                 className="flex-1 rounded-lg border border-danger/50 bg-danger/15 py-2.5 text-sm font-semibold text-danger transition-opacity hover:bg-danger/25 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 Siguiente

@@ -198,6 +198,8 @@ export type LineItem = {
   precioUnitario?: number;
   cantidad?: number;
   descuentoPct?: number;
+  /** Cortesía autorizada: el renglón se regala a propósito ($0 a conciencia), no es un precio que falte capturar. */
+  cortesia?: boolean;
   /** Presente solo si este renglón nació de un PlanTratamientoItem
    * confirmado (ver planTratamiento.ts) — cierra la trazabilidad de vuelta
    * al diagnóstico/plan que lo originó. `prioridad` es un snapshot: un

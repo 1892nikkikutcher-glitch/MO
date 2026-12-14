@@ -187,6 +187,36 @@ describe("devolucionValida — distribución del monto", () => {
   });
 });
 
+describe("devolucionValida — pago de $300 con devoluciones previas", () => {
+  const pago300 = pagoFixture({ id: "pago-300", total: 300, lineas: [{ id: "l1", tratamientoId: null, folio: null, label: "Consulta", monto: 300 }] });
+  const libre = (monto: number): DevolucionInput =>
+    inputFixture({ pagoOrigenId: "pago-300", monto, itemsAfectados: undefined, montoNoAsignadoTratamientos: monto, efectoTratamiento: "solo_financiero" });
+  const devolucion = (id: string, monto: number): DevolucionPago =>
+    ({ id, patientId: "pac-1", pagoOrigenId: "pago-300", tipo: "parcial", monto, moneda: "MXN", metodo: "efectivo", motivo: "otro", registradoPorUid: "u", estado: "completada", creadoEn: "2026-06-01", completadoEn: "2026-06-01" }) as DevolucionPago;
+
+  it("$301 sobre $300 disponibles es inválido y $300 es válido", () => {
+    expect(devolucionValida(libre(301), pago300, null)).toMatchObject({ valido: false, motivo: "Solo hay $300.00 disponible para devolver de este pago." });
+    expect(devolucionValida(libre(300), pago300, null).valido).toBe(true);
+  });
+
+  it("con $100 ya devueltos el máximo restante es $200", () => {
+    const resumen = resumenDesdeDevoluciones("pago-300", [devolucion("d1", 100)]);
+    expect(calcularDisponibleDevolucion(pago300, resumen).disponible).toBe(200);
+    expect(devolucionValida(libre(201), pago300, resumen)).toMatchObject({
+      valido: false,
+      motivo: "Solo hay $200.00 disponible para devolver de este pago.",
+    });
+    expect(devolucionValida(libre(200), pago300, resumen).valido).toBe(true);
+  });
+
+  it("una devolución repetida con el mismo id no suma dos veces: el resumen deriva de una sola", () => {
+    const una = resumenDesdeDevoluciones("pago-300", [devolucion("d1", 100)]);
+    expect(una?.totalDevuelto).toBe(100);
+    const resumenTrasRegistrar = aplicarDevolucionAResumen(null, "pago-300", libre(100), "2026-06-01");
+    expect(resumenTrasRegistrar.totalDevuelto).toBe(100);
+  });
+});
+
 describe("devolucionValida — límite global y por línea de pago", () => {
   it("monto mayor al disponible global es inválido", () => {
     expect(devolucionValida(inputFixture({ monto: 3500, itemsAfectados: undefined, montoNoAsignadoTratamientos: 3500, efectoTratamiento: "solo_financiero" }), pagoFixture(), null).valido).toBe(false);

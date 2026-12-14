@@ -27,6 +27,7 @@ import { identidadDoctorDe, unidadCobroLabel, unidadCobroOptions, type BudgetDat
 import { cantidadDeCobro } from "@/lib/cuentaPaciente";
 import { medicoPredeterminadoParaPago } from "@/lib/medicoDelPago";
 import { toISODate } from "@/lib/agendaHelpers";
+import { esCortesia, validarRenglonesPresupuesto } from "@/lib/presupuestoRenglones";
 
 const VIGENCIA_DIAS_DEFECTO = 30;
 
@@ -157,6 +158,11 @@ export default function NuevoPresupuesto({
   const [mostrarPersonalizado, setMostrarPersonalizado] = useState(false);
   const [personalizadoUnidad, setPersonalizadoUnidad] = useState<UnidadCobro>("diente");
   const [personalizadoIncluye, setPersonalizadoIncluye] = useState("");
+  /** Cortesía autorizada: el renglón queda en $0 a propósito (no es un precio que falte). */
+  const [personalizadoCortesia, setPersonalizadoCortesia] = useState(false);
+  /** Unidad de cobro para los procedimientos del catálogo que no la tienen configurada (por defecto, por diente). */
+  const [unidadSinConfigurar, setUnidadSinConfigurar] = useState<UnidadCobro>("diente");
+  const unidadEfectiva = (p: Procedimiento): UnidadCobro => p.unidadCobro ?? unidadSinConfigurar;
   /** Guardar un concepto único en el catálogo es una decisión aparte (y solo del administrador): por defecto el
    * concepto vale solo para este presupuesto. */
   const [guardarEnCatalogo, setGuardarEnCatalogo] = useState(false);
@@ -298,7 +304,7 @@ export default function NuevoPresupuesto({
   const unidadActual: UnidadCobro | undefined = mostrarPersonalizado
     ? personalizadoUnidad
     : procedimientosSeleccionados.length === 1
-      ? procedimientosSeleccionados[0].unidadCobro
+      ? unidadEfectiva(procedimientosSeleccionados[0])
       : undefined;
   const multiplicadorDe = (unidad?: UnidadCobro) =>
     cantidadDeCobro(unidad, selectedTeeth.length, Number(cantidadManual) || undefined);
@@ -306,7 +312,7 @@ export default function NuevoPresupuesto({
     procedimientosSeleccionados.length === 1 ? procedimientosSeleccionados[0].costoPaciente : undefined;
   const multiplicador = multiplicadorDe(unidadActual);
   const pideCantidad =
-    procedimientosSeleccionados.some((p) => unidadPideCantidad(p.unidadCobro)) ||
+    procedimientosSeleccionados.some((p) => unidadPideCantidad(unidadEfectiva(p))) ||
     (mostrarPersonalizado && unidadPideCantidad(personalizadoUnidad));
   const palabraUnidad = (n: number) => (n === 1 ? "unidad" : !unidadActual || unidadActual === "diente" ? "dientes" : "unidades");
 
@@ -317,8 +323,9 @@ export default function NuevoPresupuesto({
     setCantidadManual("");
   };
 
-  const agregarItem = (procedure: string, precioUnitario: number, unidad?: UnidadCobro, incluye?: string[]) => {
-    const descuento = Math.min(100, Math.max(0, Number(descuentoPct) || 0));
+  const agregarItem = (procedure: string, precioUnitario: number, unidad?: UnidadCobro, incluye?: string[], cortesia = false) => {
+    // Una cortesía autorizada se registra como descuento del 100 %: queda en $0 a propósito, con su precio de referencia.
+    const descuento = cortesia ? 100 : Math.min(100, Math.max(0, Number(descuentoPct) || 0));
     const cantidad = multiplicadorDe(unidad);
     const precioTotal = Math.round(precioUnitario * cantidad * (1 - descuento / 100) * 100) / 100;
     setItems((prev) => [
@@ -332,6 +339,7 @@ export default function NuevoPresupuesto({
         descuentoPct: descuento,
         teeth: selectedTeeth,
         note: notaProcedimiento.trim(),
+        ...(cortesia ? { cortesia: true } : {}),
         ...(unidad && unidad !== "diente" ? { unidadCobro: unidad } : {}),
         ...(incluye && incluye.length > 0 ? { incluye } : {}),
       },
@@ -341,14 +349,14 @@ export default function NuevoPresupuesto({
 
   /** Igual que agregarItem pero reemplaza un renglón existente en vez de
    * añadir uno — misma fórmula de precio (cantidad × descuento). */
-  const actualizarItem = (id: string, procedure: string, precioUnitario: number, unidad?: UnidadCobro, incluye?: string[]) => {
-    const descuento = Math.min(100, Math.max(0, Number(descuentoPct) || 0));
+  const actualizarItem = (id: string, procedure: string, precioUnitario: number, unidad?: UnidadCobro, incluye?: string[], cortesia = false) => {
+    const descuento = cortesia ? 100 : Math.min(100, Math.max(0, Number(descuentoPct) || 0));
     const cantidad = multiplicadorDe(unidad);
     const precioTotal = Math.round(precioUnitario * cantidad * (1 - descuento / 100) * 100) / 100;
     setItems((prev) =>
       prev.map((it) => {
         if (it.id !== id) return it;
-        const { unidadCobro: _u, incluye: _i, ...base } = it;
+        const { unidadCobro: _u, incluye: _i, cortesia: _c, ...base } = it;
         return {
           ...base,
           procedure,
@@ -358,6 +366,7 @@ export default function NuevoPresupuesto({
           descuentoPct: descuento,
           teeth: selectedTeeth,
           note: notaProcedimiento.trim(),
+          ...(cortesia ? { cortesia: true } : {}),
           ...(unidad && unidad !== "diente" ? { unidadCobro: unidad } : {}),
           ...(incluye && incluye.length > 0 ? { incluye } : {}),
         };
@@ -375,6 +384,7 @@ export default function NuevoPresupuesto({
     setPersonalizadoPrecio(String(item.precioUnitario ?? item.price));
     setPersonalizadoUnidad(item.unidadCobro ?? "diente");
     setPersonalizadoIncluye((item.incluye ?? []).join(", "));
+    setPersonalizadoCortesia(esCortesia(item));
     setCantidadManual(unidadPideCantidad(item.unidadCobro) ? String(item.cantidad ?? 1) : "");
     setProcedimientosSeleccionadosIds([]);
     setMostrarPersonalizado(true);
@@ -386,6 +396,7 @@ export default function NuevoPresupuesto({
     setPersonalizadoPrecio("");
     setPersonalizadoUnidad("diente");
     setPersonalizadoIncluye("");
+    setPersonalizadoCortesia(false);
     setGuardarEnCatalogo(false);
     if (editandoItemId) {
       setEditandoItemId(null);
@@ -396,7 +407,7 @@ export default function NuevoPresupuesto({
   const handleAgregarDelCatalogo = () => {
     if (procedimientosSeleccionados.length === 0) return;
     procedimientosSeleccionados.forEach((procedimiento) => {
-      agregarItem(procedimiento.nombre, procedimiento.costoPaciente, procedimiento.unidadCobro);
+      agregarItem(procedimiento.nombre, procedimiento.costoPaciente, unidadEfectiva(procedimiento));
     });
     setProcedimientosSeleccionadosIds([]);
   };
@@ -423,20 +434,22 @@ export default function NuevoPresupuesto({
 
   const handleAgregarPersonalizado = () => {
     const nombre = personalizadoNombre.trim();
-    const precio = Number(personalizadoPrecio);
-    if (!nombre || !precio) return;
+    const precio = Number(personalizadoPrecio) || 0;
+    // Sin precio solo se acepta como cortesía autorizada, marcada a propósito.
+    if (!nombre || (!precio && !personalizadoCortesia)) return;
     const incluye = personalizadoUnidad === "paquete" ? personalizadoIncluye.split(/[,\n]/).map((t) => t.trim()).filter(Boolean) : undefined;
     if (editandoItemId) {
-      actualizarItem(editandoItemId, nombre, precio, personalizadoUnidad, incluye);
+      actualizarItem(editandoItemId, nombre, precio, personalizadoUnidad, incluye, personalizadoCortesia);
       setEditandoItemId(null);
     } else {
-      agregarItem(nombre, precio, personalizadoUnidad, incluye);
-      if (guardarEnCatalogo && puedeGuardarEnCatalogo) guardarProcedimientoNoCatalogadoEnCatalogo(nombre, precio, personalizadoUnidad);
+      agregarItem(nombre, precio, personalizadoUnidad, incluye, personalizadoCortesia);
+      if (guardarEnCatalogo && puedeGuardarEnCatalogo && precio > 0) guardarProcedimientoNoCatalogadoEnCatalogo(nombre, precio, personalizadoUnidad);
     }
     setPersonalizadoNombre("");
     setPersonalizadoPrecio("");
     setPersonalizadoUnidad("diente");
     setPersonalizadoIncluye("");
+    setPersonalizadoCortesia(false);
     setGuardarEnCatalogo(false);
     setMostrarPersonalizado(false);
   };
@@ -446,13 +459,15 @@ export default function NuevoPresupuesto({
   };
 
   const total = items.reduce((sum, item) => sum + item.price, 0);
-  // Un renglón en $0 es "falta precio" salvo que sea una cortesía o garantía a propósito (descuento del 100 %),
-  // por ejemplo atender sin costo una complicación del propio tratamiento.
-  const esCortesia = (item: LineItem) => item.price === 0 && (item.descuentoPct ?? 0) >= 100;
-  const hayRenglonesSinPrecio = items.some((item) => item.price === 0 && !esCortesia(item));
+  // Un renglón en $0 es "falta precio" salvo que sea una cortesía autorizada a propósito (ver presupuestoRenglones.ts).
+  // La MISMA validación gobierna guardar, imprimir y preparar el envío por WhatsApp.
+  const validacion = validarRenglonesPresupuesto(items);
+  const hayRenglonesSinPrecio = !validacion.ok && validacion.renglonesSinPrecio.length > 0;
+  /** Defensa común de las tres salidas (los botones además se deshabilitan y el aviso nombra el renglón a corregir). */
+  const permitirSalida = () => validacion.ok;
 
   const handleGuardar = () => {
-    if (items.length === 0 || hayRenglonesSinPrecio) return;
+    if (!permitirSalida()) return;
     try {
       localStorage.removeItem(borradorKey);
     } catch {
@@ -474,13 +489,13 @@ export default function NuevoPresupuesto({
 
   /** Lo que hace "Guardar y salir": guarda igual que el botón Guardar, o devuelve qué falta (y entonces no se sale). */
   guardarParaSalirRef.current = () => {
-    if (items.length === 0) return "Agrega al menos un procedimiento antes de guardar.";
-    if (hayRenglonesSinPrecio) return "Completa el precio de todos los renglones antes de guardar.";
+    if (!validacion.ok) return validacion.mensaje;
     handleGuardar();
     return null;
   };
 
   const handleImprimir = () => {
+    if (!permitirSalida()) return;
     const tituloOriginal = document.title;
     document.title = `Presupuesto_${slugify(patientName)}_${slugify(fecha)}`;
     const restaurarTitulo = () => {
@@ -492,7 +507,7 @@ export default function NuevoPresupuesto({
   };
 
   const handleEnviarWhatsApp = async () => {
-    if (enviandoWhatsApp) return;
+    if (enviandoWhatsApp || !permitirSalida()) return;
     const ventanaWhatsApp = abrirVentanaPreviaWhatsapp();
     const nombreArchivo = `Presupuesto_${slugify(patientName)}_${slugify(fecha)}.pdf`;
     const caption = `Plan de tratamiento — ${patientName} · Folio ${folio} · Total ${formatCurrency(total)}`;
@@ -721,8 +736,17 @@ export default function NuevoPresupuesto({
                             {p.nombre}
                           </span>
                           <span className="whitespace-nowrap text-xs text-ink/50">
-                            {formatCurrency(p.costoPaciente)}
-                            {p.unidadCobro && p.unidadCobro !== "diente" ? ` · ${unidadCobroLabel[p.unidadCobro]}` : ""}
+                            {p.costoPaciente > 0 ? (
+                              formatCurrency(p.costoPaciente)
+                            ) : (
+                              <span
+                                className="rounded-full bg-warning/15 px-1.5 py-0.5 font-semibold text-warning"
+                                title="Este procedimiento no tiene precio en el catálogo. Al agregarlo, captura su precio o márcalo como cortesía autorizada."
+                              >
+                                Sin precio
+                              </span>
+                            )}
+                            {` · ${p.unidadCobro ? unidadCobroLabel[p.unidadCobro] : "unidad sin definir"}`}
                           </span>
                         </label>
                       );
@@ -747,6 +771,36 @@ export default function NuevoPresupuesto({
             <span className="text-xs text-ink/50">%</span>
           </div>
 
+          {procedimientosSeleccionados.some((p) => !p.unidadCobro) && (
+            <div className="space-y-1.5 rounded-lg border border-warning/30 bg-warning/10 p-2.5 text-xs text-warning">
+              <p>
+                {procedimientosSeleccionados.filter((p) => !p.unidadCobro).map((p) => p.nombre).join(", ")}{" "}
+                {procedimientosSeleccionados.filter((p) => !p.unidadCobro).length === 1 ? "no tiene" : "no tienen"} una unidad de cobro
+                configurada en el catálogo. Elige cómo se cobra aquí (en Administración → Procedimientos puedes dejarla fija).
+              </p>
+              <select
+                value={unidadSinConfigurar}
+                onChange={(e) => setUnidadSinConfigurar(e.target.value as UnidadCobro)}
+                aria-label="Cómo se cobra lo que no tiene unidad configurada"
+                className="w-full rounded-lg border border-edge/10 bg-field px-3 py-2 text-sm text-ink outline-none focus:border-accent/60"
+              >
+                {unidadCobroOptions.map((u) => (
+                  <option key={u} value={u}>
+                    {unidadCobroLabel[u]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {procedimientosSeleccionados.some((p) => !(p.costoPaciente > 0)) && (
+            <p className="rounded-lg border border-warning/30 bg-warning/10 p-2.5 text-xs text-warning">
+              {procedimientosSeleccionados.filter((p) => !(p.costoPaciente > 0)).map((p) => p.nombre).join(", ")} sin precio en el catálogo: se agregará
+              como «Falta precio» y no se podrá guardar, imprimir ni enviar hasta que captures su precio o lo marques como cortesía
+              autorizada.
+            </p>
+          )}
+
           {pideCantidad && (
             <div className="flex items-center gap-2">
               <label className="text-xs font-medium text-ink/60">Cantidad</label>
@@ -770,7 +824,7 @@ export default function NuevoPresupuesto({
                 procedimientosSeleccionados.reduce(
                   (sum, p) =>
                     sum +
-                    Math.round(p.costoPaciente * multiplicadorDe(p.unidadCobro) * (1 - (Number(descuentoPct) || 0) / 100) * 100) / 100,
+                    Math.round(p.costoPaciente * multiplicadorDe(unidadEfectiva(p)) * (1 - (Number(descuentoPct) || 0) / 100) * 100) / 100,
                   0
                 )
               )}
@@ -890,6 +944,21 @@ export default function NuevoPresupuesto({
                   </div>
                 </div>
               )}
+              <label className="flex items-start gap-2 text-xs text-ink/70">
+                <input
+                  type="checkbox"
+                  checked={personalizadoCortesia}
+                  onChange={(e) => {
+                    setPersonalizadoCortesia(e.target.checked);
+                    if (!e.target.checked && descuentoPct === "100") setDescuentoPct("");
+                  }}
+                  className="mt-0.5 accent-[color:var(--accent)]"
+                />
+                <span>
+                  Cortesía autorizada: este renglón se regala a propósito ($0). Sin esta marca, un renglón en $0 se considera
+                  «Falta precio».
+                </span>
+              </label>
               {!editandoItemId && puedeGuardarEnCatalogo && (
                 <label className="flex items-center gap-2 text-xs text-ink/60">
                   <input type="checkbox" checked={guardarEnCatalogo} onChange={(e) => setGuardarEnCatalogo(e.target.checked)} className="accent-[color:var(--accent)]" />
@@ -899,7 +968,7 @@ export default function NuevoPresupuesto({
               <div className="flex gap-2">
                 <button
                   onClick={handleAgregarPersonalizado}
-                  disabled={!personalizadoNombre.trim() || !Number(personalizadoPrecio)}
+                  disabled={!personalizadoNombre.trim() || (!Number(personalizadoPrecio) && !personalizadoCortesia)}
                   className="flex-1 rounded-lg border border-accent/40 py-2 text-xs font-semibold text-accent transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {editandoItemId ? "Aplicar al renglón" : "Agregar"}
@@ -995,7 +1064,7 @@ export default function NuevoPresupuesto({
                       <button
                         onClick={() => iniciarEdicionItem(item)}
                         className="rounded-full bg-danger/15 px-2 py-0.5 text-xs font-semibold text-danger print:hidden"
-                        title="Este renglón vino de un diagnóstico del odontograma — complétale el precio antes de guardar"
+                        title="El precio de este renglón no está configurado: captúralo o márcalo como cortesía autorizada"
                       >
                         Falta precio
                       </button>
@@ -1032,25 +1101,45 @@ export default function NuevoPresupuesto({
           de tu navegador antes de entregarlo, por si no cabe en una sola hoja.
         </AvisoNoCabeEnHoja>
 
+        {hayRenglonesSinPrecio && !validacion.ok && (
+          <div role="alert" className="mt-4 rounded-lg border border-danger/40 bg-danger/10 p-3 text-xs text-danger print:hidden">
+            <p className="font-semibold">{validacion.mensaje}</p>
+            <p className="mt-0.5 text-danger/80">Mientras tanto no se puede guardar, imprimir ni enviar este presupuesto.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {validacion.renglonesSinPrecio.map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => iniciarEdicionItem(item)}
+                  className="rounded-md border border-danger/50 px-2 py-1 font-semibold hover:bg-danger/10"
+                >
+                  Corregir «{item.procedure}»
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="mt-6 flex flex-wrap gap-3 print:hidden">
           <button
             onClick={handleGuardar}
-            disabled={items.length === 0 || hayRenglonesSinPrecio}
-            title={hayRenglonesSinPrecio ? "Completa el precio de todos los renglones antes de guardar" : undefined}
+            disabled={!validacion.ok}
+            title={!validacion.ok ? validacion.mensaje : undefined}
             className="flex-1 rounded-lg border border-accent/60 bg-accent/15 py-2.5 text-sm font-semibold text-accent transition-opacity hover:bg-accent/25 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {isEditing ? "Guardar Cambios" : "Guardar Presupuesto"}
           </button>
           <button
             onClick={handleImprimir}
-            disabled={items.length === 0}
+            disabled={!validacion.ok}
+            title={!validacion.ok ? validacion.mensaje : undefined}
             className="rounded-lg border border-edge/15 px-4 py-2.5 text-sm font-semibold text-ink/80 transition-colors hover:bg-surface disabled:cursor-not-allowed disabled:opacity-40"
           >
             Imprimir
           </button>
           <button
             onClick={handleEnviarWhatsApp}
-            disabled={items.length === 0 || enviandoWhatsApp}
+            disabled={!validacion.ok || enviandoWhatsApp}
+            title={!validacion.ok ? validacion.mensaje : undefined}
             className="rounded-lg border border-success/40 px-4 py-2.5 text-sm font-semibold text-success transition-colors hover:bg-success/10 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {enviandoWhatsApp ? "Generando PDF…" : "Enviar por WhatsApp"}

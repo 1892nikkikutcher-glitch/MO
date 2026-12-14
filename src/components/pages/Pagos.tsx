@@ -24,7 +24,8 @@ import { cashbackAplicable, repartirLineasConCashback } from "@/lib/cashbackEnCo
 import { aplicarSaldoAFavorEnCobro } from "@/lib/saldoAFavorEnCobro";
 import { renglonesPresupuestadosDeLaCita } from "@/lib/sugerenciaDeCobro";
 import { combinarPagosParaRecibo, dividirLineasEnDos, totalDeLineas } from "@/lib/pagoMixto";
-import { redondearDinero } from "@/lib/dinero";
+import { montoMayorQue, montosIguales, redondearDinero } from "@/lib/dinero";
+import { repartirAbono } from "@/lib/excedentePago";
 import { FORMA_PAGO_CASHBACK, baseCashbackDePago, calcularCashback, esFormaPagoCashback, otorgarCashbackAPago, porcentajeCashbackEn, puedeOtorgarCashback } from "@/lib/cashback";
 import { avisoCashbackEnPago } from "@/lib/cashbackTextos";
 import { toISODate } from "@/lib/agendaHelpers";
@@ -351,7 +352,15 @@ export function EditarPagoDialog({
 }
 
 /** Un servicio realizado, o un anticipo sin asignar, que se agrega al cobrar. */
-type ExtraPago = { id: string; tipo: "servicio" | "anticipo"; label: string; monto: number; origenId?: string };
+type ExtraPago = {
+  id: string;
+  tipo: "servicio" | "anticipo";
+  label: string;
+  monto: number;
+  origenId?: string;
+  /** Anticipo que nació de un excedente: id del renglón cuyo saldo se rebasó. */
+  deExcesoDe?: string;
+};
 
 export function AgregarPagoDialog({
   patientId,
@@ -463,10 +472,53 @@ export function AgregarPagoDialog({
   const [facturar, setFacturar] = useState(false);
   // Guardar dos veces el mismo cobro (doble clic, reintento) nunca debe duplicar el pago ni el servicio.
   const guardandoRef = useRef(false);
+  // Lo que se capturó de verdad en cada renglón (sin recortar). `montos` es lo que se aplica al cargo (nunca más que su
+  // saldo); si se capturó más, el excedente se resuelve de forma explícita: ajustar al saldo o dejarlo a favor del paciente.
+  const [capturados, setCapturados] = useState<Record<string, number>>({});
+  const [decisionExceso, setDecisionExceso] = useState<Record<string, "ajustar" | "favor">>({});
+  const [errorGuardar, setErrorGuardar] = useState("");
+
+  const cambiarMontoRenglon = (t: RenglonCobrable, valor: number) => {
+    const { capturado, aplicado } = repartirAbono(valor, t.pendiente);
+    setCapturados((prev) => ({ ...prev, [t.id]: capturado }));
+    setMontos((prev) => ({ ...prev, [t.id]: aplicado }));
+    // Un monto nuevo anula la decisión anterior y el anticipo que había generado.
+    setDecisionExceso((prev) => {
+      const { [t.id]: _quitada, ...resto } = prev;
+      return resto;
+    });
+    setExtras((prev) => prev.filter((x) => x.deExcesoDe !== t.id));
+    setErrorGuardar("");
+  };
+  const excesoDe = (t: RenglonCobrable) => repartirAbono(capturados[t.id] ?? 0, t.pendiente).exceso;
+  const resolverExceso = (t: RenglonCobrable, decision: "ajustar" | "favor") => {
+    const exceso = excesoDe(t);
+    setMontos((prev) => ({ ...prev, [t.id]: t.pendiente }));
+    if (decision === "ajustar") {
+      setCapturados((prev) => ({ ...prev, [t.id]: t.pendiente }));
+      setDecisionExceso((prev) => {
+        const { [t.id]: _quitada, ...resto } = prev;
+        return resto;
+      });
+      return;
+    }
+    setDecisionExceso((prev) => ({ ...prev, [t.id]: "favor" }));
+    setExtras((prev) => [
+      ...prev.filter((x) => x.deExcesoDe !== t.id),
+      { id: `exc-${t.id}`, tipo: "anticipo", label: `Excedente de ${t.label}`, monto: exceso, deExcesoDe: t.id },
+    ]);
+  };
 
   const toggleTratamiento = (t: RenglonCobrable) => {
     setSeleccionados((prev) => {
-      if (prev.includes(t.id)) return prev.filter((s) => s !== t.id);
+      if (prev.includes(t.id)) {
+        setExtras((ex) => ex.filter((x) => x.deExcesoDe !== t.id));
+        setCapturados((c) => {
+          const { [t.id]: _quitado, ...resto } = c;
+          return resto;
+        });
+        return prev.filter((s) => s !== t.id);
+      }
       setMontos((m) => (m[t.id] !== undefined ? m : { ...m, [t.id]: t.pendiente }));
       return [...prev, t.id];
     });
@@ -572,11 +624,36 @@ export function AgregarPagoDialog({
   const monto2 = hayDivision ? redondearDinero(Number(monto2Texto) || 0) : 0;
   const monto1 = redondearDinero(aPagarEnDinero - monto2);
   const divisionValida = !hayDivision || (formaPago2 !== "" && formaPago2 !== formaPago && monto2 > 0 && monto2 < aPagarEnDinero);
+  // Un monto capturado por encima del saldo del cargo no se recorta en silencio: hasta que quien cobra decida qué hacer
+  // con el excedente (ajustar al saldo o dejarlo a favor del paciente) no se puede guardar.
+  const excedentesSinResolver = tratamientosPendientes.filter(
+    (t) =>
+      seleccionados.includes(t.id) &&
+      excesoDe(t) > 0 &&
+      !(decisionExceso[t.id] === "favor" && extras.some((x) => x.deExcesoDe === t.id && montosIguales(x.monto, excesoDe(t))))
+  );
   const puedeGuardar =
-    totalAPagar > 0 && medico !== "" && (aPagarEnDinero <= 0 || formaPago !== "") && divisionValida && extras.every((e) => e.monto > 0);
+    totalAPagar > 0 &&
+    medico !== "" &&
+    (aPagarEnDinero <= 0 || formaPago !== "") &&
+    divisionValida &&
+    extras.every((e) => e.monto > 0) &&
+    excedentesSinResolver.length === 0;
 
   const handleGuardar = () => {
     if (!puedeGuardar || guardandoRef.current) return;
+
+    // El saldo vigente se revisa JUSTO al guardar, con la cuenta tal como está ahora (otra persona o pestaña pudo cobrar
+    // este cargo mientras el formulario estaba abierto): nunca se aplica más de lo que de verdad se debe.
+    const rebasados = tratamientosPendientes.filter((t) => seleccionados.includes(t.id) && montoMayorQue(montos[t.id] ?? 0, t.pendiente));
+    if (rebasados.length > 0) {
+      setMontos((prev) => ({ ...prev, ...Object.fromEntries(rebasados.map((t) => [t.id, t.pendiente])) }));
+      setCapturados((prev) => ({ ...prev, ...Object.fromEntries(rebasados.map((t) => [t.id, t.pendiente])) }));
+      setErrorGuardar(
+        `El saldo cambió mientras capturabas: ${rebasados.map((t) => `${t.label} ahora pendiente ${formatCurrency(t.pendiente)}`).join("; ")}. Revisa los montos y vuelve a guardar.`
+      );
+      return;
+    }
     guardandoRef.current = true;
 
     const ahora = new Date();
@@ -789,6 +866,7 @@ export function AgregarPagoDialog({
       if (!(monto2 > 0 && monto2 < aPagarEnDinero)) faltantes.push(`el monto de la segunda forma (mayor a $0 y menor a ${formatCurrency(aPagarEnDinero)})`);
     }
     if (extras.some((e) => e.monto <= 0)) faltantes.push("el monto del servicio o anticipo");
+    if (excedentesSinResolver.length > 0) faltantes.push("decidir qué hacer con el monto que excede el saldo del cargo");
   }
   const inputMontoClass =
     "w-24 rounded-md border border-edge/10 bg-field px-1.5 py-1 text-right text-sm text-ink outline-none focus:border-accent/60";
@@ -965,7 +1043,7 @@ export function AgregarPagoDialog({
             )}
 
             {(renglonesElegidos.length > 0 || extras.length > 0) && (
-              <div className="mt-2 max-h-40 space-y-1.5 overflow-y-auto">
+              <div className="mt-2 max-h-64 space-y-1.5 overflow-y-auto">
                 {renglonesElegidos.map((t) => (
                   <div key={t.id} className="rounded-lg border border-edge/10 bg-inset px-2.5 py-1.5">
                     <div className="flex items-center gap-2">
@@ -979,13 +1057,12 @@ export function AgregarPagoDialog({
                         <input
                           type="number"
                           min={0}
-                          max={t.pendiente}
-                          value={montos[t.id] ?? t.pendiente}
+                          step="0.01"
+                          value={capturados[t.id] ?? montos[t.id] ?? t.pendiente}
                           aria-label={`Monto a pagar de ${t.label}`}
-                          onChange={(e) =>
-                            setMontos((prev) => ({ ...prev, [t.id]: Math.min(Math.max(Number(e.target.value) || 0, 0), t.pendiente) }))
-                          }
-                          className={inputMontoClass}
+                          aria-invalid={excesoDe(t) > 0}
+                          onChange={(e) => cambiarMontoRenglon(t, Number(e.target.value) || 0)}
+                          className={`${inputMontoClass} ${excesoDe(t) > 0 ? "border-danger/60" : ""}`}
                         />
                       </span>
                       <button
@@ -998,6 +1075,41 @@ export function AgregarPagoDialog({
                         ✕
                       </button>
                     </div>
+                    {excesoDe(t) > 0 && (
+                      <div
+                        role="alert"
+                        className={`mt-1.5 rounded-md border px-2 py-1.5 text-[11px] ${
+                          decisionExceso[t.id] === "favor" ? "border-success/30 bg-success/10 text-success" : "border-danger/40 bg-danger/10 text-danger"
+                        }`}
+                      >
+                        <p className="font-semibold">
+                          Capturaste {formatCurrency(capturados[t.id] ?? 0)}: {formatCurrency(t.pendiente)} se aplican a este cargo y{" "}
+                          {formatCurrency(excesoDe(t))} exceden su saldo.
+                        </p>
+                        {decisionExceso[t.id] === "favor" ? (
+                          <p className="mt-0.5">
+                            Los {formatCurrency(excesoDe(t))} quedarán registrados como saldo a favor del paciente.
+                          </p>
+                        ) : (
+                          <div className="mt-1 flex flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => resolverExceso(t, "ajustar")}
+                              className="rounded-md border border-danger/50 px-2 py-1 font-semibold text-danger hover:bg-danger/10"
+                            >
+                              Ajustar a {formatCurrency(t.pendiente)}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => resolverExceso(t, "favor")}
+                              className="rounded-md border border-danger/50 px-2 py-1 font-semibold text-danger hover:bg-danger/10"
+                            >
+                              Aplicar {formatCurrency(t.pendiente)} y dejar {formatCurrency(excesoDe(t))} a favor del paciente
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                     {t.tipo !== "cargo" && (
                       <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px] text-ink/50">
                         <span>{t.tipo === "propuesta" ? "Sin aceptar: al cobrarlo se registra su aceptación." : "Aceptado, por realizar."}</span>
@@ -1285,6 +1397,11 @@ export function AgregarPagoDialog({
         </div>
 
         {faltantes.length > 0 && <p className="mt-3 text-[11px] text-warning">Para guardar falta: {faltantes.join(", ")}.</p>}
+        {errorGuardar && (
+          <p role="alert" className="mt-3 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
+            {errorGuardar}
+          </p>
+        )}
 
         <div className="mt-4 flex gap-3">
           <button

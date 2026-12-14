@@ -128,7 +128,7 @@ export function devolucionValida(input: DevolucionInput, pago: Pago, resumen: De
   // 2. Disponible global del pago.
   const disponible = calcularDisponibleDevolucion(pago, resumen);
   if (montoMayorQue(input.monto, disponible.disponible)) {
-    return { valido: false, motivo: `Solo hay ${disponible.disponible} disponible para devolver de este pago.` };
+    return { valido: false, motivo: `Solo hay $${disponible.disponible.toFixed(2)} disponible para devolver de este pago.` };
   }
 
   // 3. Campos requeridos.
