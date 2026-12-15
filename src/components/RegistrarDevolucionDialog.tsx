@@ -156,6 +156,12 @@ export default function RegistrarDevolucionDialog({
     : null;
 
   const validacion = pago && input ? devolucionValida(input, pago, resumen) : null;
+  // Lo que exige el registro final se pide en el paso donde se captura, no hasta el resumen.
+  const faltaEnMetodo: string[] = [];
+  if (!metodo) faltaEnMetodo.push("el método");
+  if (metodo === "efectivo" && !recibeNombre.trim()) faltaEnMetodo.push("quién recibe el efectivo");
+  if (!motivo) faltaEnMetodo.push("el motivo");
+  if (motivo === "otro" && !detalleMotivo.trim()) faltaEnMetodo.push("describir el motivo");
 
   // El máximo se valida ya en el paso del monto (no hasta el resumen final): contra lo que de verdad queda del pago
   // original (monto − devoluciones previas) y, al desglosar, contra lo que queda de cada renglón.
@@ -493,7 +499,14 @@ export default function RegistrarDevolucionDialog({
               <div className="space-y-2">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-ink/60">¿Quién recibe el efectivo?</label>
-                  <input type="text" value={recibeNombre} onChange={(e) => manejarCambioNombre(e, setRecibeNombre)} placeholder="Nombre de quien recibe" className={inputClass} />
+                  <input
+                    type="text"
+                    value={recibeNombre}
+                    onChange={(e) => manejarCambioNombre(e, setRecibeNombre)}
+                    placeholder="Nombre de quien recibe"
+                    aria-invalid={!recibeNombre.trim()}
+                    className={inputClass}
+                  />
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-ink/60">Relación con el paciente</label>
@@ -537,13 +550,19 @@ export default function RegistrarDevolucionDialog({
               )}
             </div>
 
+            {faltaEnMetodo.length > 0 && (metodo || motivo) && (
+              <p role="status" className="text-[11px] text-warning">
+                Para continuar falta: {faltaEnMetodo.join(", ")}.
+              </p>
+            )}
+
             <div className="flex gap-3">
               <button onClick={() => setPaso("detalle")} className="flex-1 rounded-lg border border-edge/15 py-2.5 text-sm font-semibold text-ink/80 hover:bg-surface">
                 Atrás
               </button>
               <button
                 onClick={() => setPaso("confirmar")}
-                disabled={!metodo || !motivo}
+                disabled={faltaEnMetodo.length > 0}
                 className="flex-1 rounded-lg border border-danger/50 bg-danger/15 py-2.5 text-sm font-semibold text-danger transition-opacity hover:bg-danger/25 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 Siguiente

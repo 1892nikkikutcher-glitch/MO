@@ -281,7 +281,7 @@ export default function ReciboPagoPanel({
         {resumenCuenta && (
           <div className="mt-2 space-y-1 border-t border-edge/10 pt-2">
             <div className="flex justify-between">
-              <span>Cargos por tratamientos realizados</span>
+              <span>Cargos generados</span>
               <span>{formatCurrency(resumenCuenta.totalPresupuestado)}</span>
             </div>
             <div className="flex justify-between">

@@ -27,7 +27,7 @@ import { identidadDoctorDe, unidadCobroLabel, unidadCobroOptions, type BudgetDat
 import { cantidadDeCobro } from "@/lib/cuentaPaciente";
 import { medicoPredeterminadoParaPago } from "@/lib/medicoDelPago";
 import { toISODate } from "@/lib/agendaHelpers";
-import { esCortesia, validarRenglonesPresupuesto } from "@/lib/presupuestoRenglones";
+import { esCortesia, validarDescuentoPct, validarRenglonesPresupuesto } from "@/lib/presupuestoRenglones";
 
 const VIGENCIA_DIAS_DEFECTO = 30;
 
@@ -170,6 +170,9 @@ export default function NuevoPresupuesto({
   const [cantidadManual, setCantidadManual] = useState("");
   const [selectedTeeth, setSelectedTeeth] = useState<number[]>([]);
   const [descuentoPct, setDescuentoPct] = useState("");
+  // Una sola regla para la vista previa, Aplicar y el renglón guardado: fuera de 0–100 % es un error visible, no se corrige solo.
+  const descuentoCheck = validarDescuentoPct(descuentoPct);
+  const descuentoNum = descuentoCheck.ok ? descuentoCheck.valor : 0;
   const [items, setItems] = useState<LineItem[]>(
     () =>
       initialBudget?.items ??
@@ -325,7 +328,8 @@ export default function NuevoPresupuesto({
 
   const agregarItem = (procedure: string, precioUnitario: number, unidad?: UnidadCobro, incluye?: string[], cortesia = false) => {
     // Una cortesía autorizada se registra como descuento del 100 %: queda en $0 a propósito, con su precio de referencia.
-    const descuento = cortesia ? 100 : Math.min(100, Math.max(0, Number(descuentoPct) || 0));
+    if (!cortesia && !descuentoCheck.ok) return;
+    const descuento = cortesia ? 100 : descuentoNum;
     const cantidad = multiplicadorDe(unidad);
     const precioTotal = Math.round(precioUnitario * cantidad * (1 - descuento / 100) * 100) / 100;
     setItems((prev) => [
@@ -350,7 +354,8 @@ export default function NuevoPresupuesto({
   /** Igual que agregarItem pero reemplaza un renglón existente en vez de
    * añadir uno — misma fórmula de precio (cantidad × descuento). */
   const actualizarItem = (id: string, procedure: string, precioUnitario: number, unidad?: UnidadCobro, incluye?: string[], cortesia = false) => {
-    const descuento = cortesia ? 100 : Math.min(100, Math.max(0, Number(descuentoPct) || 0));
+    if (!cortesia && !descuentoCheck.ok) return;
+    const descuento = cortesia ? 100 : descuentoNum;
     const cantidad = multiplicadorDe(unidad);
     const precioTotal = Math.round(precioUnitario * cantidad * (1 - descuento / 100) * 100) / 100;
     setItems((prev) =>
@@ -766,10 +771,25 @@ export default function NuevoPresupuesto({
               value={descuentoPct}
               onChange={(e) => setDescuentoPct(e.target.value)}
               placeholder="0"
-              className="w-20 rounded-lg border border-edge/10 bg-field px-2 py-1.5 text-sm text-ink outline-none focus:border-accent/60"
+              step="0.01"
+              aria-invalid={!descuentoCheck.ok}
+              aria-describedby="descuento-ayuda"
+              className={`w-20 rounded-lg border bg-field px-2 py-1.5 text-sm text-ink outline-none focus:border-accent/60 ${
+                descuentoCheck.ok ? "border-edge/10" : "border-danger/60"
+              }`}
             />
             <span className="text-xs text-ink/50">%</span>
           </div>
+          {!descuentoCheck.ok && (
+            <p id="descuento-ayuda" role="alert" className="text-xs font-medium text-danger">
+              {descuentoCheck.mensaje} Mientras tanto no se puede agregar ni aplicar el renglón.
+            </p>
+          )}
+          {descuentoCheck.ok && descuentoNum === 100 && (
+            <p id="descuento-ayuda" className="text-xs text-ink/60">
+              Con 100 % el renglón queda en $0 y se registra como cortesía autorizada.
+            </p>
+          )}
 
           {procedimientosSeleccionados.some((p) => !p.unidadCobro) && (
             <div className="space-y-1.5 rounded-lg border border-warning/30 bg-warning/10 p-2.5 text-xs text-warning">
@@ -819,31 +839,31 @@ export default function NuevoPresupuesto({
           {procedimientosSeleccionados.length > 1 ? (
             <p className="text-xs text-ink/50">
               Se agregarán {procedimientosSeleccionados.length} renglones
-              {Number(descuentoPct) > 0 ? `, con ${descuentoPct}% de descuento` : ""}. Total:{" "}
+              {descuentoNum > 0 ? `, con ${descuentoPct}% de descuento` : ""}. Total:{" "}
               {formatCurrency(
                 procedimientosSeleccionados.reduce(
                   (sum, p) =>
                     sum +
-                    Math.round(p.costoPaciente * multiplicadorDe(unidadEfectiva(p)) * (1 - (Number(descuentoPct) || 0) / 100) * 100) / 100,
+                    Math.round(p.costoPaciente * multiplicadorDe(unidadEfectiva(p)) * (1 - descuentoNum / 100) * 100) / 100,
                   0
                 )
               )}
             </p>
           ) : (
-            (multiplicador > 1 || Number(descuentoPct) > 0) && (
+            (multiplicador > 1 || descuentoNum > 0) && (
               <p className="text-xs text-ink/50">
                 {precioUnitarioDelCatalogo !== undefined ? (
                   <>
                     {formatCurrency(precioUnitarioDelCatalogo)} × {multiplicador} {palabraUnidad(multiplicador)}
-                    {Number(descuentoPct) > 0 ? ` − ${descuentoPct}%` : ""} ={" "}
+                    {descuentoNum > 0 ? ` − ${descuentoPct}%` : ""} ={" "}
                     {formatCurrency(
-                      Math.round(precioUnitarioDelCatalogo * multiplicador * (1 - (Number(descuentoPct) || 0) / 100) * 100) /
+                      Math.round(precioUnitarioDelCatalogo * multiplicador * (1 - descuentoNum / 100) * 100) /
                         100
                     )}
                   </>
                 ) : (
                   `Se multiplicará el precio × ${multiplicador} ${palabraUnidad(multiplicador)}${
-                    Number(descuentoPct) > 0 ? `, con ${descuentoPct}% de descuento` : ""
+                    descuentoNum > 0 ? `, con ${descuentoPct}% de descuento` : ""
                   }.`
                 )}
               </p>
@@ -853,7 +873,7 @@ export default function NuevoPresupuesto({
           {procedimientosActivos.length > 0 && (
             <button
               onClick={handleAgregarDelCatalogo}
-              disabled={procedimientosSeleccionadosIds.length === 0}
+              disabled={procedimientosSeleccionadosIds.length === 0 || !descuentoCheck.ok}
               className="w-full rounded-lg border border-accent/40 py-2.5 text-sm font-semibold text-accent transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {procedimientosSeleccionadosIds.length > 1
@@ -939,8 +959,8 @@ export default function NuevoPresupuesto({
                   <div className="font-semibold text-ink/80">
                     Quedará:{" "}
                     {formatCurrency(Number(personalizadoPrecio) || 0)} × {multiplicador} {palabraUnidad(multiplicador)}
-                    {Number(descuentoPct) > 0 ? ` − ${descuentoPct}%` : ""} ={" "}
-                    {formatCurrency(Math.round((Number(personalizadoPrecio) || 0) * multiplicador * (1 - (Number(descuentoPct) || 0) / 100) * 100) / 100)}
+                    {descuentoNum > 0 ? ` − ${descuentoPct}%` : ""} ={" "}
+                    {formatCurrency(Math.round((Number(personalizadoPrecio) || 0) * multiplicador * (1 - descuentoNum / 100) * 100) / 100)}
                   </div>
                 </div>
               )}
@@ -968,7 +988,7 @@ export default function NuevoPresupuesto({
               <div className="flex gap-2">
                 <button
                   onClick={handleAgregarPersonalizado}
-                  disabled={!personalizadoNombre.trim() || (!Number(personalizadoPrecio) && !personalizadoCortesia)}
+                  disabled={!personalizadoNombre.trim() || (!Number(personalizadoPrecio) && !personalizadoCortesia) || !descuentoCheck.ok}
                   className="flex-1 rounded-lg border border-accent/40 py-2 text-xs font-semibold text-accent transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {editandoItemId ? "Aplicar al renglón" : "Agregar"}

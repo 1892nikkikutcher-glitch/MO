@@ -81,11 +81,17 @@ export default function AceptacionPropuestaPanel({
         </select>
       </div>
       <p className="text-xs text-ink/50">
-        Autorizado: <span className="font-semibold text-ink/70">{formatCurrency(total)}</span>. Aceptar no genera una deuda por sí solo:{" "}
-        {modalidad === "al_realizar"
-          ? "cada procedimiento se cobra cuando lo marques como terminado (o puedes recibir un anticipo antes)."
-          : "todo lo autorizado queda por cobrar desde ahora."}
-        {!yaAceptada && modalidadInicial === "al_aceptar" && " Este presupuesto ya tiene pagos aplicados, por eso se conserva el cobro desde ahora."}
+        Autorizado: <span className="font-semibold text-ink/70">{formatCurrency(total)}</span>.{" "}
+        {modalidad === "al_realizar" ? (
+          "Aceptar no genera una deuda por sí solo: se agregará cada cargo al marcar el procedimiento como terminado (o puedes recibir un anticipo antes)."
+        ) : (
+          <>
+            Se agregarán <span className="font-semibold text-ink/70">{formatCurrency(total)}</span> al saldo por cobrar al registrar la
+            aceptación.
+          </>
+        )}
+        {!yaAceptada && modalidadInicial === "al_aceptar" && modalidad === "al_aceptar" && " Este presupuesto ya tiene pagos aplicados, por eso se conserva el cobro desde ahora."}
+        {!yaAceptada && modalidadInicial === "al_aceptar" && modalidad === "al_realizar" && " Ojo: este presupuesto ya tiene pagos aplicados; con cobro al realizar, lo ya pagado quedará como saldo a favor hasta que se marque como terminado."}
         {esAlternativa && !yaAceptada && " Las demás opciones de la comparativa quedarán como «no elegida»."}
       </p>
       <div className="flex gap-2">

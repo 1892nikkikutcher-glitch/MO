@@ -177,7 +177,7 @@ export async function generarReciboPagoPdf(datos: DatosReciboPagoPdf): Promise<B
       doc.text(dinero(monto), xMonto, y, { align: "right" });
       y += 5.5;
     };
-    filaCuenta("Cargos por tratamientos realizados", resumen.totalPresupuestado);
+    filaCuenta("Cargos generados", resumen.totalPresupuestado);
     filaCuenta("Pagado a la fecha (incluye este pago)", resumen.totalPagado);
     filaCuenta("Saldo por cobrar", resumen.saldo, true);
     if ((resumen.aFavor ?? 0) > 0) filaCuenta("Saldo a favor (por aplicar a tus tratamientos)", resumen.aFavor ?? 0, true);

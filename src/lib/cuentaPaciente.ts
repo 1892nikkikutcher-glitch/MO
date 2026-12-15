@@ -110,10 +110,15 @@ function movimientosDe(pagos: Pago[], devoluciones: DevolucionPago[]): Movimient
     .filter((d) => d.estado === "completada")
     .forEach((d) => {
       devueltoSinAsignar += d.montoNoAsignadoTratamientos ?? 0;
+      // Dinero devuelto por haberlo cobrado mal (error de cobro, pago duplicado): el cargo sigue vigente y por eso el pago
+      // aplicado baja y el saldo se reabre, igual que cuando el tratamiento continúa. Solo la bonificación o un
+      // tratamiento cancelado/referido reducen el cargo mismo.
+      const cobroIndebido = d.motivo === "error_cobro" || d.motivo === "pago_duplicado";
       (d.itemsAfectados ?? []).forEach((i) => {
         if (!i.tratamientoId) return;
-        if (i.efectoTratamiento === "continua") sumar(devueltoContinua, i.tratamientoId, i.montoDevuelto);
-        else {
+        if (i.efectoTratamiento === "continua" || (i.efectoTratamiento === "solo_financiero" && cobroIndebido)) {
+          sumar(devueltoContinua, i.tratamientoId, i.montoDevuelto);
+        } else {
           sumar(devueltoOtro, i.tratamientoId, i.montoDevuelto);
           // Un reembolso porque el tratamiento se canceló o se refirió cierra ese renglón, aunque nadie lo marcara.
           if (i.efectoTratamiento === "cancelado" || i.efectoTratamiento === "referido") {
@@ -275,7 +280,15 @@ export function renglonesCobrables(
 export function aceptarRenglones(
   presupuestos: SavedBudget[],
   itemIds: string[],
-  opciones: { fechaISO: string; porEmail?: string; ahoraISO?: string }
+  opciones: {
+    fechaISO: string;
+    porEmail?: string;
+    ahoraISO?: string;
+    /** Modalidad con la que se acepta un folio que aún no tenía aceptación. Sin esto es "al realizar". Un presupuesto
+     * anterior al modelo que ya tiene pagos aplicados debe pasar "al_aceptar": si no, aceptar otro renglón le cambiaría la
+     * modalidad y haría desaparecer el cargo que los demás ya tenían. */
+    modalidadInicial?: (p: SavedBudget) => ModalidadCobro | undefined;
+  }
 ): SavedBudget[] {
   const ids = new Set(itemIds);
   let resultado = presupuestos;
@@ -285,7 +298,7 @@ export function aceptarRenglones(
     const previos = p.aceptacion?.itemIds ?? [];
     resultado = aceptarPropuesta(resultado, p.id, {
       itemIds: [...new Set([...previos, ...nuevos])],
-      modalidad: p.aceptacion?.modalidad ?? "al_realizar",
+      modalidad: p.aceptacion?.modalidad ?? opciones.modalidadInicial?.(p) ?? "al_realizar",
       fechaISO: p.aceptacion?.fecha ?? opciones.fechaISO,
       porEmail: opciones.porEmail,
       ahoraISO: opciones.ahoraISO,

@@ -30,7 +30,7 @@ export const saldosPendientesInicial: SaldosPendientesConfig = { porPaciente: {}
  * transacción atómica por necesitar la lista completa de presupuestos/
  * pagos/devoluciones del paciente, no una referencia directa). Solo las
  * devoluciones completadas con efectoTratamiento === "continua" (por
- * renglón, nunca un efecto general) reabren saldo. */
+ * renglón, nunca un efecto general) o con "solo_financiero" por error de cobro / pago duplicado reabren saldo. */
 export function calcularSaldoPendiente(
   presupuestos: SavedBudget[],
   pagos: Pago[],

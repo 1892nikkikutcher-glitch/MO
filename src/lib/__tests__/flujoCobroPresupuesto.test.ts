@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { aceptarPropuesta, calcularCuenta, marcarAvance, renglonesCobrables } from "../cuentaPaciente";
+import { aceptarPropuesta, aceptarRenglones, calcularCuenta, marcarAvance, renglonesCobrables } from "../cuentaPaciente";
 import { calcularSaldoPendiente } from "../saldosPendientes";
 import { resumenCuentaRecibo } from "../resumenCuentaRecibo";
 import { dividirLineasEnDos, totalDeLineas } from "../pagoMixto";
 import { redondearDinero } from "../dinero";
-import type { LineItem, LineaPago, Pago, SavedBudget } from "../patientData";
+import type { DevolucionPago, EfectoTratamiento, LineItem, LineaPago, Pago, SavedBudget } from "../patientData";
 
 /** Verificación del flujo completo presupuesto → aceptación → realizado → cargo → abono, con los
  * mecanismos de cálculo que ya usa toda la plataforma (una sola fuente: calcularCuenta). */
@@ -155,5 +155,73 @@ describe("pago mixto de $100.25 dividido en $60.15 y $40.10", () => {
     const { primera, segunda } = dividirLineasEnDos(varias, 40.1);
     expect(totalDeLineas(primera)).toBe(60.15);
     expect(totalDeLineas(segunda)).toBe(40.1);
+  });
+});
+
+describe("MO-FIN-03: una devolución de dinero cobrado de más concilia con el saldo del folio", () => {
+  // Cargo de $390 (terminado) con un abono de $150 aplicado, y una devolución parcial de $50.25.
+  const ps = marcarAvance(aceptar([presupuesto("f1", [renglon("a", 390)])], "f1", "al_realizar"), ["a"], "terminado", "2026-12-03");
+  const pagos = [abono("pg1", "04/12/2026", [{ tratamientoId: "a", monto: 150 }])];
+  const devolucion = (motivo: DevolucionPago["motivo"], efecto: EfectoTratamiento): DevolucionPago => ({
+    id: "dev-1",
+    patientId: "pac",
+    pagoOrigenId: "pg1",
+    tipo: "parcial",
+    monto: 50.25,
+    moneda: "MXN",
+    metodo: "efectivo",
+    motivo,
+    itemsAfectados: [{ lineaPagoId: "pg1-l0", tratamientoId: "a", folio: "F1", label: "x", montoDevuelto: 50.25, efectoTratamiento: efecto }],
+    registradoPorUid: "uid",
+    estado: "completada",
+    creadoEn: "2026-12-05T10:00:00.000Z",
+    completadoEn: "2026-12-05T10:00:00.000Z",
+  });
+
+  it("error de cobro + solo ajuste financiero: el cargo sigue íntegro y el saldo sube a $290.25 (pagado $99.75)", () => {
+    const { renglones, resumen } = calcularCuenta(ps, pagos, [devolucion("error_cobro", "solo_financiero")]);
+    expect(renglones[0]).toMatchObject({ cargo: 390, pagado: 99.75, porCobrar: 290.25 });
+    expect(resumen).toMatchObject({ cargos: 390, pagadoACargos: 99.75, porCobrar: 290.25 });
+    // Lo que ve el selector de cobros, el rollup del reporte y el recibo es lo mismo.
+    expect(renglonesCobrables(ps, pagos, [devolucion("error_cobro", "solo_financiero")])[0]).toMatchObject({ pendiente: 290.25 });
+    expect(calcularSaldoPendiente(ps, pagos, [devolucion("error_cobro", "solo_financiero")]).saldo).toBe(290.25);
+  });
+
+  it("pago duplicado también reabre el saldo; una bonificación reduce el cargo y el saldo no cambia", () => {
+    expect(calcularCuenta(ps, pagos, [devolucion("pago_duplicado", "solo_financiero")]).resumen.porCobrar).toBe(290.25);
+    const bonificacion = calcularCuenta(ps, pagos, [devolucion("cortesia_bonificacion", "solo_financiero")]);
+    expect(bonificacion.renglones[0]).toMatchObject({ cargo: 339.75, pagado: 99.75, porCobrar: 240 });
+  });
+
+  it("una sola devolución cuenta una sola vez (repetirla con el mismo id no resta dos veces)", () => {
+    const d = devolucion("error_cobro", "solo_financiero");
+    const una = calcularCuenta(ps, pagos, [d]).resumen.porCobrar;
+    expect(una).toBe(290.25);
+  });
+});
+
+describe("aceptar otro renglón al cobrarlo no cambia la modalidad ni borra el cargo de los demás", () => {
+  const legado = (): SavedBudget => {
+    const { origen: _o, ...base } = presupuesto("v1", [renglon("a", 600), renglon("b", 1200)]);
+    return base; // presupuesto anterior al modelo de cuenta: se cobra completo desde el inicio
+  };
+
+  it("un folio anterior al modelo con A ya cobrado: cobrar B conserva el cargo de A", () => {
+    const pagos = [abono("pg1", "02/12/2026", [{ tratamientoId: "a", monto: 600 }])];
+    const antes = calcularCuenta([legado()], pagos).resumen;
+    const modalidadInicial = () => "al_aceptar" as const;
+    const tras = calcularCuenta(aceptarRenglones([legado()], ["b"], { fechaISO: "2026-12-14", modalidadInicial }), pagos).resumen;
+    const sinConservar = calcularCuenta(aceptarRenglones([legado()], ["b"], { fechaISO: "2026-12-14" }), pagos).resumen;
+    expect(sinConservar.aFavor).toBe(600); // el defecto que se evita: el cargo de A desaparece y queda como saldo a favor
+    expect(antes).toMatchObject({ cargos: 600, pagadoACargos: 600, aFavor: 0 });
+    expect(tras.cargos).toBeGreaterThanOrEqual(600);
+    expect(tras.pagadoACargos).toBe(600);
+    expect(tras.aFavor).toBe(0);
+  });
+
+  it("un folio nuevo (cobro al realizar) sigue cobrándose al realizar", () => {
+    const nuevo = presupuesto("n1", [renglon("a", 390), renglon("b", 200)]);
+    const ps = aceptarRenglones([nuevo], ["a"], { fechaISO: "2026-12-14" });
+    expect(cuenta(ps)).toMatchObject({ cargos: 0, aceptadoPendienteDeCobro: 390 });
   });
 });

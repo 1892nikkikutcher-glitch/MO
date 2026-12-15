@@ -1,6 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { esCortesia, renglonSinPrecio, validarRenglonesPresupuesto } from "../presupuestoRenglones";
+import { esCortesia, renglonSinPrecio, validarDescuentoPct, validarRenglonesPresupuesto } from "../presupuestoRenglones";
 import type { LineItem } from "../patientData";
+
+describe("validarDescuentoPct (MO-FIN-04)", () => {
+  it("vacío = 0 % y los valores de 0 a 100 son válidos, con centavos incluidos", () => {
+    expect(validarDescuentoPct("")).toEqual({ ok: true, valor: 0 });
+    expect(validarDescuentoPct("10")).toEqual({ ok: true, valor: 10 });
+    expect(validarDescuentoPct("12.5")).toEqual({ ok: true, valor: 12.5 });
+    expect(validarDescuentoPct("100")).toEqual({ ok: true, valor: 100 });
+  });
+
+  it("101 % y −5 % son errores, no se corrigen a escondidas", () => {
+    const alto = validarDescuentoPct("101");
+    const bajo = validarDescuentoPct("-5");
+    expect(alto.ok).toBe(false);
+    expect(bajo.ok).toBe(false);
+    if (!alto.ok) expect(alto.mensaje).toMatch(/100 %/);
+    if (!bajo.ok) expect(bajo.mensaje).toMatch(/negativo/);
+  });
+
+  it("texto no numérico es error", () => {
+    expect(validarDescuentoPct("abc").ok).toBe(false);
+  });
+});
 
 function renglon(over: Partial<LineItem> = {}): LineItem {
   return { id: "r1", procedure: "Limpieza dental / profilaxis", price: 0, teeth: [], note: "", ...over };

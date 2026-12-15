@@ -21,6 +21,20 @@ export function renglonSinPrecio(item: Pick<LineItem, "price" | "descuentoPct" |
   return item.price === 0 && !esCortesia(item);
 }
 
+export type ValidacionDescuento = { ok: true; valor: number } | { ok: false; mensaje: string };
+
+/** Descuento capturado como texto: vacío = 0 %. Fuera de 0–100 % (o no numérico) NO se corrige a escondidas:
+ * es un error que el campo muestra, para que la vista previa, Aplicar y el renglón guardado usen la misma regla. */
+export function validarDescuentoPct(texto: string): ValidacionDescuento {
+  const limpio = texto.trim();
+  if (limpio === "") return { ok: true, valor: 0 };
+  const valor = Number(limpio);
+  if (!Number.isFinite(valor)) return { ok: false, mensaje: "Captura el descuento como un número entre 0 % y 100 %." };
+  if (valor < 0) return { ok: false, mensaje: "El descuento no puede ser negativo: captura un valor entre 0 % y 100 %." };
+  if (valor > 100) return { ok: false, mensaje: "El descuento no puede pasar de 100 %: captura un valor entre 0 % y 100 %." };
+  return { ok: true, valor };
+}
+
 export type ValidacionPresupuesto =
   | { ok: true }
   | { ok: false; mensaje: string; renglonesSinPrecio: LineItem[] };

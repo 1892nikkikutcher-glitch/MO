@@ -462,8 +462,11 @@ export function AgregarPagoDialog({
   const [montos, setMontos] = useState<Record<string, number>>(() =>
     Object.fromEntries((presupuestadosDeLaCita ?? []).map((r) => [r.id, r.pendiente]))
   );
-  /** En lo aceptado que aún no se realiza: encendido = se hizo hoy (se marca terminado y genera su cargo); apagado = anticipo. */
+  /** Decisión explícita por renglón que aún no está realizado: true = se realizó hoy (se marca terminado y genera su cargo);
+   * false = anticipo (queda a favor hasta que se realice). Lo ya aceptado parte en anticipo; lo SIN aceptar no parte en
+   * nada: cobrarlo registra su aceptación y eso nunca se decide por omisión. */
   const [realizadoHoy, setRealizadoHoy] = useState<Record<string, boolean>>({});
+  const realizacionDe = (t: RenglonCobrable): boolean | undefined => realizadoHoy[t.id] ?? (t.tipo === "anticipo" ? false : undefined);
   const [extras, setExtras] = useState<ExtraPago[]>(() =>
     servicioSugerido && !sugerenciaYaRegistrada && !presupuestadosDeLaCita
       ? [{ id: `sug-${servicioSugerido.origenId}`, tipo: "servicio", label: servicioSugerido.concepto, monto: servicioSugerido.monto, origenId: servicioSugerido.origenId }]
@@ -566,6 +569,8 @@ export function AgregarPagoDialog({
       toggleTratamiento(o.renglon);
       setConsulta("");
       setOpcionActiva(0);
+      // Cada elección cierra el menú: nada queda desplegado encima de lo ya elegido.
+      setListaAbierta(false);
     } else {
       agregarExtra(o.tipo);
     }
@@ -632,7 +637,11 @@ export function AgregarPagoDialog({
       excesoDe(t) > 0 &&
       !(decisionExceso[t.id] === "favor" && extras.some((x) => x.deExcesoDe === t.id && montosIguales(x.monto, excesoDe(t))))
   );
+  // Cobrar algo que el paciente aún no acepta registra su aceptación: hay que decir expresamente si es un anticipo o
+  // si ya se realizó, nunca dejarlo por omisión.
+  const renglonesSinDecidir = tratamientosPendientes.filter((t) => seleccionados.includes(t.id) && t.tipo === "propuesta" && realizacionDe(t) === undefined);
   const puedeGuardar =
+    renglonesSinDecidir.length === 0 &&
     totalAPagar > 0 &&
     medico !== "" &&
     (aPagarEnDinero <= 0 || formaPago !== "") &&
@@ -693,18 +702,7 @@ export function AgregarPagoDialog({
     // Lo presupuestado que el paciente viene a pagar sin haberlo aceptado antes: cobrarlo registra su aceptación.
     const aceptadosAlCobrar = seleccion.filter((t) => t.tipo === "propuesta").map((t) => t.id);
     // Lo aceptado que se realizó hoy queda terminado: es lo que lo convierte en cargo cuando se cobra al realizar.
-    const terminadosHoy = seleccion.filter((t) => t.tipo !== "cargo" && (realizadoHoy[t.id] ?? true)).map((t) => t.id);
-    if (serviciosNuevos.length > 0 || terminadosHoy.length > 0 || aceptadosAlCobrar.length > 0) {
-      setPresupuestosPaciente(patientId, (prev) =>
-        marcarAvance(
-          aceptarRenglones(conServicios(prev, serviciosNuevos), aceptadosAlCobrar, { fechaISO, porEmail: userEmail, ahoraISO: ahora.toISOString() }),
-          terminadosHoy,
-          "terminado",
-          fechaISO
-        )
-      );
-    }
-
+    const terminadosHoy = seleccion.filter((t) => t.tipo !== "cargo" && realizacionDe(t) === true).map((t) => t.id);
     const todasLasLineas = [...lineasTratamientos, ...lineasExtras];
     const pagoDe = (id: string, forma: string, lineas: LineaPago[], total: number, esDinero: boolean, favor = 0, clave = clavePago): Pago => ({
       id,
@@ -760,6 +758,35 @@ export function AgregarPagoDialog({
     // Parte del cobro la cubre el Cashback: queda como un pago con esa forma y, aparte, el resto con la forma elegida.
     if (reparto) nuevos.push(pagoDe(pagoId, FORMA_PAGO_CASHBACK, reparto.cashback, cashbackAplicado, false));
     nuevos.push(...dinero);
+
+    // Conciliación final: lo que se registra (Recompensas + cada forma de pago + saldo a favor aplicado) debe sumar EXACTAMENTE
+    // lo de los conceptos del resumen. Si no cuadra, no se guarda nada.
+    const sumaRegistrada = redondearDinero(nuevos.reduce((sum, p) => sum + p.total, 0) + favorUsado);
+    if (!montosIguales(sumaRegistrada, totalDeLineas(todasLasLineas))) {
+      guardandoRef.current = false;
+      setErrorGuardar(
+        `El cobro no cuadra: los conceptos suman ${formatCurrency(totalDeLineas(todasLasLineas))} pero las formas de pago suman ${formatCurrency(sumaRegistrada)}. No se guardó nada; revisa los conceptos y las formas de pago.`
+      );
+      return;
+    }
+    // Hasta aquí todo cuadra: ahora sí se registran la aceptación y el avance de los tratamientos.
+    if (serviciosNuevos.length > 0 || terminadosHoy.length > 0 || aceptadosAlCobrar.length > 0) {
+      setPresupuestosPaciente(patientId, (prev) =>
+        marcarAvance(
+          aceptarRenglones(conServicios(prev, serviciosNuevos), aceptadosAlCobrar, {
+            fechaISO,
+            porEmail: userEmail,
+            ahoraISO: ahora.toISOString(),
+            // Un folio anterior al modelo que ya tiene pagos aplicados conserva su cobro "al aceptar" (misma regla que el panel de aceptación).
+            modalidadInicial: (p) =>
+              p.origen !== "propuesta" && cuentaDelPaciente.renglones.some((r) => r.presupuestoId === p.id && r.pagado > 0) ? "al_aceptar" : undefined,
+          }),
+          terminadosHoy,
+          "terminado",
+          fechaISO
+        )
+      );
+    }
 
     onSaveVarios(nuevos, favor?.pagosModificados ?? []);
     setCashbackUsado(cashbackAplicado);
@@ -867,6 +894,8 @@ export function AgregarPagoDialog({
     }
     if (extras.some((e) => e.monto <= 0)) faltantes.push("el monto del servicio o anticipo");
     if (excedentesSinResolver.length > 0) faltantes.push("decidir qué hacer con el monto que excede el saldo del cargo");
+    if (renglonesSinDecidir.length > 0)
+      faltantes.push(`indicar si ${renglonesSinDecidir.map((t) => `«${t.label}»`).join(", ")} es un anticipo o ya se realizó (aún no está aceptado)`);
   }
   const inputMontoClass =
     "w-24 rounded-md border border-edge/10 bg-field px-1.5 py-1 text-right text-sm text-ink outline-none focus:border-accent/60";
@@ -959,91 +988,9 @@ export function AgregarPagoDialog({
             <label htmlFor="pago-tratamientos" className="mb-1 block text-xs font-medium text-ink/60">
               Tratamientos
             </label>
-            <div className="relative">
-              <input
-                id="pago-tratamientos"
-                type="text"
-                autoFocus
-                autoComplete="off"
-                role="combobox"
-                aria-expanded={listaAbierta}
-                aria-controls="pago-opciones"
-                aria-autocomplete="list"
-                value={consulta}
-                onChange={(e) => {
-                  setConsulta(e.target.value);
-                  setListaAbierta(true);
-                  setOpcionActiva(0);
-                }}
-                onFocus={() => setListaAbierta(true)}
-                onBlur={() => setListaAbierta(false)}
-                onKeyDown={(e) => {
-                  if (e.key === "ArrowDown") {
-                    e.preventDefault();
-                    setListaAbierta(true);
-                    setOpcionActiva((i) => Math.min(i + 1, opcionesLista.length - 1));
-                  } else if (e.key === "ArrowUp") {
-                    e.preventDefault();
-                    setOpcionActiva((i) => Math.max(i - 1, 0));
-                  } else if (e.key === "Enter") {
-                    e.preventDefault();
-                    const o = opcionesLista[Math.min(opcionActiva, opcionesLista.length - 1)];
-                    if (listaAbierta && o) elegirOpcion(o);
-                  } else if (e.key === "Escape" && listaAbierta) {
-                    e.stopPropagation();
-                    setListaAbierta(false);
-                  }
-                }}
-                placeholder={tratamientosPendientes.length > 0 ? "Escribe para buscar el tratamiento…" : "Escribe el servicio que se cobra…"}
-                className={inputClass}
-              />
-              {listaAbierta && (
-                <ul
-                  id="pago-opciones"
-                  role="listbox"
-                  onMouseDown={(e) => e.preventDefault()}
-                  className="absolute left-0 right-0 top-full z-20 mt-1 max-h-40 overflow-y-auto rounded-lg border border-edge/15 bg-modal py-1 shadow-card"
-                >
-                  {opcionesLista.map((o, i) => (
-                    <li key={o.clave} role="option" aria-selected={i === opcionActiva}>
-                      <button
-                        type="button"
-                        onClick={() => elegirOpcion(o)}
-                        onMouseEnter={() => setOpcionActiva(i)}
-                        className={`flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-sm ${
-                          i === opcionActiva ? "bg-surface" : ""
-                        }`}
-                      >
-                        {o.tipo === "tratamiento" ? (
-                          <>
-                            <span className="min-w-0 flex-1 truncate text-ink/80">
-                              <span className="mr-1 text-ink/40">#{o.renglon.folio}</span>
-                              {o.renglon.label}
-                              {o.renglon.tipo === "propuesta" && <span className="ml-2 text-[10px] font-semibold text-warning">sin aceptar</span>}
-                              {o.renglon.tipo === "anticipo" && <span className="ml-2 text-[10px] font-semibold text-accent">por realizar</span>}
-                            </span>
-                            <span className="shrink-0 text-xs text-ink/50">{formatCurrency(o.renglon.pendiente)}</span>
-                          </>
-                        ) : o.tipo === "servicio" ? (
-                          <span className="min-w-0 truncate text-accent">+ Servicio no presupuestado: «{consulta.trim()}»</span>
-                        ) : (
-                          <span className="min-w-0 truncate text-ink/70">
-                            + Anticipo{consulta.trim() ? ` «${consulta.trim()}»` : " o pago sin asignar"}{" "}
-                            <span className="text-ink/40">(queda a favor del paciente)</span>
-                          </span>
-                        )}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-            {tratamientosPendientes.length === 0 && extras.length === 0 && (
-              <p className="mt-1 text-[11px] text-ink/50">Este paciente no tiene presupuestos por cobrar. Si se le hizo un servicio, escríbelo y agrégalo.</p>
-            )}
-
+            {/* Lo ya elegido va ARRIBA del buscador: el menú del buscador se despliega hacia abajo y nunca tapa los botones de Quitar. */}
             {(renglonesElegidos.length > 0 || extras.length > 0) && (
-              <div className="mt-2 max-h-64 space-y-1.5 overflow-y-auto">
+              <div className="mb-2 max-h-64 space-y-1.5 overflow-y-auto">
                 {renglonesElegidos.map((t) => (
                   <div key={t.id} className="rounded-lg border border-edge/10 bg-inset px-2.5 py-1.5">
                     <div className="flex items-center gap-2">
@@ -1111,18 +1058,35 @@ export function AgregarPagoDialog({
                       </div>
                     )}
                     {t.tipo !== "cargo" && (
-                      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px] text-ink/50">
-                        <span>{t.tipo === "propuesta" ? "Sin aceptar: al cobrarlo se registra su aceptación." : "Aceptado, por realizar."}</span>
+                      <fieldset className="mt-1 space-y-0.5 text-[11px] text-ink/60">
+                        <legend className={`font-medium ${realizacionDe(t) === undefined ? "text-warning" : "text-ink/50"}`}>
+                          {t.tipo === "propuesta"
+                            ? "Sin aceptar: cobrarlo registra su aceptación. ¿Qué se está cobrando?"
+                            : "Aceptado, por realizar. ¿Qué se está cobrando?"}
+                        </legend>
                         <label className="flex items-center gap-1.5">
                           <input
-                            type="checkbox"
-                            checked={realizadoHoy[t.id] ?? true}
-                            onChange={(e) => setRealizadoHoy((prev) => ({ ...prev, [t.id]: e.target.checked }))}
+                            type="radio"
+                            name={`realizacion-${t.id}`}
+                            checked={realizacionDe(t) === false}
+                            onChange={() => setRealizadoHoy((prev) => ({ ...prev, [t.id]: false }))}
                             className="h-3.5 w-3.5 accent-accent"
                           />
-                          Se realizó hoy{(realizadoHoy[t.id] ?? true) ? "" : " (queda como anticipo)"}
+                          Un anticipo: aún no se realiza (queda a favor del paciente
+                          {t.tipo === "propuesta" ? " y se registra su aceptación" : ""})
                         </label>
-                      </div>
+                        <label className="flex items-center gap-1.5">
+                          <input
+                            type="radio"
+                            name={`realizacion-${t.id}`}
+                            checked={realizacionDe(t) === true}
+                            onChange={() => setRealizadoHoy((prev) => ({ ...prev, [t.id]: true }))}
+                            className="h-3.5 w-3.5 accent-accent"
+                          />
+                          Se realizó hoy (se marca como terminado y genera su cargo
+                          {t.tipo === "propuesta" ? "; también se registra su aceptación" : ""})
+                        </label>
+                      </fieldset>
                     )}
                   </div>
                 ))}
@@ -1161,6 +1125,90 @@ export function AgregarPagoDialog({
                 ))}
               </div>
             )}
+            <div className="relative">
+              <input
+                id="pago-tratamientos"
+                type="text"
+                autoFocus
+                autoComplete="off"
+                role="combobox"
+                aria-expanded={listaAbierta}
+                aria-controls="pago-opciones"
+                aria-autocomplete="list"
+                value={consulta}
+                onChange={(e) => {
+                  setConsulta(e.target.value);
+                  setListaAbierta(true);
+                  setOpcionActiva(0);
+                }}
+                onFocus={() => setListaAbierta(true)}
+                onClick={() => setListaAbierta(true)}
+                onBlur={() => setListaAbierta(false)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setListaAbierta(true);
+                    setOpcionActiva((i) => Math.min(i + 1, opcionesLista.length - 1));
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setOpcionActiva((i) => Math.max(i - 1, 0));
+                  } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    const o = opcionesLista[Math.min(opcionActiva, opcionesLista.length - 1)];
+                    if (listaAbierta && o) elegirOpcion(o);
+                  } else if (e.key === "Escape" && listaAbierta) {
+                    e.stopPropagation();
+                    setListaAbierta(false);
+                  }
+                }}
+                placeholder={tratamientosPendientes.length > 0 ? "Escribe para buscar el tratamiento…" : "Escribe el servicio que se cobra…"}
+                className={inputClass}
+              />
+              {listaAbierta && (
+                <ul
+                  id="pago-opciones"
+                  role="listbox"
+                  onMouseDown={(e) => e.preventDefault()}
+                  className="absolute left-0 right-0 top-full z-20 mt-1 max-h-40 overflow-y-auto rounded-lg border border-edge/15 bg-modal py-1 shadow-card"
+                >
+                  {opcionesLista.map((o, i) => (
+                    <li key={o.clave} role="option" aria-selected={i === opcionActiva}>
+                      <button
+                        type="button"
+                        onClick={() => elegirOpcion(o)}
+                        onMouseEnter={() => setOpcionActiva(i)}
+                        className={`flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-sm ${
+                          i === opcionActiva ? "bg-surface" : ""
+                        }`}
+                      >
+                        {o.tipo === "tratamiento" ? (
+                          <>
+                            <span className="min-w-0 flex-1 truncate text-ink/80">
+                              <span className="mr-1 text-ink/40">#{o.renglon.folio}</span>
+                              {o.renglon.label}
+                              {o.renglon.tipo === "propuesta" && <span className="ml-2 text-[10px] font-semibold text-warning">sin aceptar</span>}
+                              {o.renglon.tipo === "anticipo" && <span className="ml-2 text-[10px] font-semibold text-accent">por realizar</span>}
+                            </span>
+                            <span className="shrink-0 text-xs text-ink/50">{formatCurrency(o.renglon.pendiente)}</span>
+                          </>
+                        ) : o.tipo === "servicio" ? (
+                          <span className="min-w-0 truncate text-accent">+ Servicio no presupuestado: «{consulta.trim()}»</span>
+                        ) : (
+                          <span className="min-w-0 truncate text-ink/70">
+                            + Anticipo{consulta.trim() ? ` «${consulta.trim()}»` : " o pago sin asignar"}{" "}
+                            <span className="text-ink/40">(queda a favor del paciente)</span>
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            {tratamientosPendientes.length === 0 && extras.length === 0 && (
+              <p className="mt-1 text-[11px] text-ink/50">Este paciente no tiene presupuestos por cobrar. Si se le hizo un servicio, escríbelo y agrégalo.</p>
+            )}
+
           </div>
 
           {avisoCashback && (
@@ -1265,6 +1313,42 @@ export function AgregarPagoDialog({
               )}
               <div className="mb-1 text-xs font-medium text-ink/60">Resumen del cobro</div>
               <div className="rounded-lg border border-edge/10 bg-inset px-3 py-2 text-sm">
+                {(renglonesElegidos.length > 0 || extras.length > 0) && (
+                  <ul aria-label="Conceptos de este cobro" className="mb-1.5 space-y-0.5 border-b border-edge/10 pb-1.5 text-[11px] text-ink/60">
+                    {renglonesElegidos.map((t) => {
+                      const cambio =
+                        t.tipo === "cargo"
+                          ? ""
+                          : t.tipo === "propuesta"
+                            ? realizacionDe(t) === true
+                              ? " · se acepta y queda terminado"
+                              : realizacionDe(t) === false
+                                ? " · se acepta (anticipo)"
+                                : " · falta decidir"
+                            : realizacionDe(t) === true
+                              ? " · queda terminado"
+                              : " · anticipo";
+                      return (
+                        <li key={t.id} className="flex items-baseline justify-between gap-2">
+                          <span className="min-w-0 break-words">
+                            #{t.folio} {t.label}
+                            <span className="text-ink/40">{cambio}</span>
+                          </span>
+                          <span className="shrink-0 tabular-nums">{formatCurrency(montos[t.id] ?? 0)}</span>
+                        </li>
+                      );
+                    })}
+                    {extras.map((e) => (
+                      <li key={e.id} className="flex items-baseline justify-between gap-2">
+                        <span className="min-w-0 break-words">
+                          {e.label}
+                          <span className="text-ink/40">{e.tipo === "servicio" ? " · servicio nuevo" : " · a favor del paciente"}</span>
+                        </span>
+                        <span className="shrink-0 tabular-nums">{formatCurrency(e.monto)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {cashbackDisponible > 0 || favorDisponibleHoy > 0 ? (
                   <>
                     <div className="flex items-baseline justify-between text-ink/70">
