@@ -1,6 +1,6 @@
 import jsPDF from "jspdf";
 import { cargarImagen } from "./imagenesPdf";
-import { formatCurrency, metodoDevolucionLabel, motivoDevolucionLabel, type DevolucionPago, type Pago } from "./patientData";
+import { efectoTratamientoLabel, formatCurrency, metodoDevolucionLabel, motivoDevolucionLabel, type DevolucionPago, type Pago } from "./patientData";
 
 export type DatosComprobanteDevolucionPdf = {
   devolucion: DevolucionPago;
@@ -57,6 +57,7 @@ export async function generarComprobanteDevolucionPdf(datos: DatosComprobanteDev
     y += 6.5;
   };
 
+  fila("Fecha del pago original:", pagoOrigen.fecha);
   fila("Monto original del pago:", formatCurrency(pagoOrigen.total));
   fila("Monto devuelto:", formatCurrency(devolucion.monto));
   fila("Tipo:", devolucion.tipo === "total" ? "Devolución total" : "Devolución parcial");
@@ -78,8 +79,10 @@ export async function generarComprobanteDevolucionPdf(datos: DatosComprobanteDev
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
     devolucion.itemsAfectados.forEach((item) => {
-      doc.text(`- ${item.label}: ${formatCurrency(item.montoDevuelto)}`, marginX + 3, y);
-      y += 5;
+      const texto = `- ${item.folio ? `Folio ${item.folio} · ` : ""}${item.label}: ${formatCurrency(item.montoDevuelto)} (${efectoTratamientoLabel[item.efectoTratamiento]})`;
+      const lineas = doc.splitTextToSize(texto, pageWidth - marginX * 2 - 3) as string[];
+      doc.text(lineas, marginX + 3, y);
+      y += 5 * lineas.length;
     });
   }
 

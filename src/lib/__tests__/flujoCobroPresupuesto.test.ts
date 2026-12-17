@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { aceptarPropuesta, aceptarRenglones, calcularCuenta, marcarAvance, renglonesCobrables } from "../cuentaPaciente";
+import {
+  aceptarPropuesta,
+  aceptarRenglones,
+  calcularCuenta,
+  devolucionesSinConcepto,
+  marcarAvance,
+  renglonesCobrables,
+  resumenDeFolio,
+} from "../cuentaPaciente";
 import { calcularSaldoPendiente } from "../saldosPendientes";
 import { resumenCuentaRecibo } from "../resumenCuentaRecibo";
 import { dividirLineasEnDos, totalDeLineas } from "../pagoMixto";
@@ -197,6 +205,143 @@ describe("MO-FIN-03: una devolución de dinero cobrado de más concilia con el s
     const d = devolucion("error_cobro", "solo_financiero");
     const una = calcularCuenta(ps, pagos, [d]).resumen.porCobrar;
     expect(una).toBe(290.25);
+  });
+});
+
+describe("devolución registrada SIN desglosar (el registro que de verdad guarda el diálogo): folio #4310", () => {
+  // El diálogo, sin «Desglosar», guarda la devolución sin renglones: todo el monto va en `montoNoAsignadoTratamientos`
+  // y el efecto en `efectoTratamiento`. Antes de la corrección eso no tocaba ningún cargo.
+  const ps = marcarAvance(aceptar([presupuesto("f1", [renglon("a", 390)])], "f1", "al_realizar"), ["a"], "terminado", "2026-12-03");
+  const pagos = [abono("pg1", "04/12/2026", [{ tratamientoId: "a", monto: 150 }])];
+  const sinDesglose = (monto: number, motivo: DevolucionPago["motivo"], efecto: EfectoTratamiento, id = "dev-1", pagoOrigenId = "pg1"): DevolucionPago => ({
+    id,
+    patientId: "pac",
+    pagoOrigenId,
+    tipo: "parcial",
+    monto,
+    moneda: "MXN",
+    metodo: "efectivo",
+    motivo,
+    efectoTratamiento: efecto,
+    montoNoAsignadoTratamientos: monto,
+    registradoPorUid: "uid",
+    estado: "completada",
+    creadoEn: "2026-12-05T10:00:00.000Z",
+    completadoEn: "2026-12-05T10:00:00.000Z",
+  });
+
+  it("$50.25 por error de cobro (solo ajuste financiero): pagado neto $99.75 y saldo $290.25 en folio, selector, reporte y paciente", () => {
+    const dev = [sinDesglose(50.25, "error_cobro", "solo_financiero")];
+    const { renglones, resumen } = calcularCuenta(ps, pagos, dev);
+    expect(renglones[0]).toMatchObject({ cargo: 390, pagado: 99.75, porCobrar: 290.25 });
+    expect(resumen).toMatchObject({ cargos: 390, pagadoACargos: 99.75, porCobrar: 290.25 });
+    expect(renglonesCobrables(ps, pagos, dev)[0]).toMatchObject({ pendiente: 290.25 });
+    expect(calcularSaldoPendiente(ps, pagos, dev).saldo).toBe(290.25);
+  });
+
+  it("con bonificación el cargo baja y el saldo se queda en $240", () => {
+    const { renglones } = calcularCuenta(ps, pagos, [sinDesglose(50.25, "cortesia_bonificacion", "solo_financiero")]);
+    expect(renglones[0]).toMatchObject({ cargo: 339.75, pagado: 99.75, porCobrar: 240 });
+  });
+
+  it("dos devoluciones sucesivas se acumulan, también sin desglosar", () => {
+    const dev = [sinDesglose(50.25, "error_cobro", "solo_financiero", "d1"), sinDesglose(20, "error_cobro", "solo_financiero", "d2")];
+    expect(calcularCuenta(ps, pagos, dev).renglones[0]).toMatchObject({ pagado: 79.75, porCobrar: 310.25 });
+  });
+});
+
+describe("un abono repartido entre varios folios: cada folio refleja la parte que se le asignó", () => {
+  const ps = marcarAvance(
+    aceptar(aceptar([presupuesto("f1", [renglon("a", 390)]), presupuesto("f2", [renglon("b", 200)])], "f1", "al_realizar"), "f2", "al_realizar"),
+    ["a", "b"],
+    "terminado",
+    "2026-12-03"
+  );
+  const pagos = [abono("pg1", "04/12/2026", [{ tratamientoId: "a", monto: 150 }, { tratamientoId: "b", monto: 100 }])];
+  const dev = (monto: number, extra: Partial<DevolucionPago>): DevolucionPago => ({
+    id: "dev-m",
+    patientId: "pac",
+    pagoOrigenId: "pg1",
+    tipo: "parcial",
+    monto,
+    moneda: "MXN",
+    metodo: "efectivo",
+    motivo: "error_cobro",
+    registradoPorUid: "uid",
+    estado: "completada",
+    creadoEn: "2026-12-05T10:00:00.000Z",
+    completadoEn: "2026-12-05T10:00:00.000Z",
+    ...extra,
+  });
+  const porFolio = (devs: DevolucionPago[]) => {
+    const { renglones } = calcularCuenta(ps, pagos, devs);
+    return { f1: resumenDeFolio(renglones, "f1"), f2: resumenDeFolio(renglones, "f2") };
+  };
+
+  it("con desglose: $50.25 de un folio y $20 del otro, cada uno en el suyo", () => {
+    const { f1, f2 } = porFolio([
+      dev(70.25, {
+        itemsAfectados: [
+          { lineaPagoId: "pg1-l0", tratamientoId: "a", folio: "F1", label: "x", montoDevuelto: 50.25, efectoTratamiento: "solo_financiero" },
+          { lineaPagoId: "pg1-l1", tratamientoId: "b", folio: "F2", label: "x", montoDevuelto: 20, efectoTratamiento: "solo_financiero" },
+        ],
+      }),
+    ]);
+    expect(f1).toMatchObject({ pagadoNeto: 99.75, saldoPorCobrar: 290.25 });
+    expect(f2).toMatchObject({ pagadoNeto: 80, saldoPorCobrar: 120 });
+  });
+
+  it("una devolución total del pago sin desglosar se reparte tal cual entre sus conceptos", () => {
+    const { f1, f2 } = porFolio([dev(250, { tipo: "total", efectoTratamiento: "continua", montoNoAsignadoTratamientos: 250 })]);
+    expect(f1).toMatchObject({ pagadoNeto: 0, saldoPorCobrar: 390 });
+    expect(f2).toMatchObject({ pagadoNeto: 0, saldoPorCobrar: 200 });
+  });
+
+  it("una devolución parcial sin desglosar de un pago repartido es ambigua: no mueve ningún folio y se avisa cuál falta", () => {
+    const sinConcepto = dev(30, { efectoTratamiento: "solo_financiero", montoNoAsignadoTratamientos: 30 });
+    const { f1, f2 } = porFolio([sinConcepto]);
+    expect(f1).toMatchObject({ pagadoNeto: 150, saldoPorCobrar: 240 });
+    expect(f2).toMatchObject({ pagadoNeto: 100, saldoPorCobrar: 100 });
+    expect(devolucionesSinConcepto(pagos, [sinConcepto])).toEqual([{ devolucionId: "dev-m", pagoOrigenId: "pg1", monto: 30 }]);
+  });
+
+  it("con un solo concepto que aún tiene dinero, la devolución sin desglosar se liga a ese (las demás líneas ya se devolvieron)", () => {
+    const previa = dev(100, {
+      id: "dev-previa",
+      itemsAfectados: [{ lineaPagoId: "pg1-l1", tratamientoId: "b", folio: "F2", label: "x", montoDevuelto: 100, efectoTratamiento: "continua" }],
+    });
+    const siguiente = dev(40, { id: "dev-sig", completadoEn: "2026-12-06T10:00:00.000Z", efectoTratamiento: "solo_financiero", montoNoAsignadoTratamientos: 40 });
+    const { f1, f2 } = porFolio([previa, siguiente]);
+    expect(f1).toMatchObject({ pagadoNeto: 110, saldoPorCobrar: 280 });
+    expect(f2).toMatchObject({ pagadoNeto: 0, saldoPorCobrar: 200 });
+    expect(devolucionesSinConcepto(pagos, [previa, siguiente])).toEqual([]);
+  });
+});
+
+describe("resumen del folio: Cotizado, Autorizado, Cargos generados, Pagado neto y Saldo por cobrar", () => {
+  const base = [presupuesto("f1", [renglon("a", 390)])];
+  const resumen = (ps: SavedBudget[], pagos: Pago[] = [], devs: DevolucionPago[] = []) => resumenDeFolio(calcularCuenta(ps, pagos, devs).renglones, "f1");
+
+  it("cotización pendiente: nada autorizado ni por cobrar", () => {
+    expect(resumen(base)).toEqual({ cotizado: 390, autorizado: 0, cargosGenerados: 0, pagadoNeto: 0, saldoPorCobrar: 0 });
+  });
+
+  it("aceptada con cobro al realizar y aún por iniciar: autorizado $390, saldo por cobrar $0", () => {
+    expect(resumen(aceptar(base, "f1", "al_realizar"))).toEqual({ cotizado: 390, autorizado: 390, cargosGenerados: 0, pagadoNeto: 0, saldoPorCobrar: 0 });
+  });
+
+  it("terminado con abono de $150: cargos $390, pagado $150, saldo $240; con la devolución de $50.25 el saldo es $290.25", () => {
+    const ps = marcarAvance(aceptar(base, "f1", "al_realizar"), ["a"], "terminado", "2026-12-03");
+    const pagos = [abono("pg1", "04/12/2026", [{ tratamientoId: "a", monto: 150 }])];
+    expect(resumen(ps, pagos)).toEqual({ cotizado: 390, autorizado: 390, cargosGenerados: 390, pagadoNeto: 150, saldoPorCobrar: 240 });
+    const devs: DevolucionPago[] = [
+      {
+        id: "d", patientId: "pac", pagoOrigenId: "pg1", tipo: "parcial", monto: 50.25, moneda: "MXN", metodo: "efectivo", motivo: "error_cobro",
+        efectoTratamiento: "solo_financiero", montoNoAsignadoTratamientos: 50.25, registradoPorUid: "u", estado: "completada",
+        creadoEn: "2026-12-05T10:00:00.000Z", completadoEn: "2026-12-05T10:00:00.000Z",
+      },
+    ];
+    expect(resumen(ps, pagos, devs)).toEqual({ cotizado: 390, autorizado: 390, cargosGenerados: 390, pagadoNeto: 99.75, saldoPorCobrar: 290.25 });
   });
 });
 

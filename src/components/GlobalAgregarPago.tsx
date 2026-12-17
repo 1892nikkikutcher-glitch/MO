@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
 import { coincidePaciente, formatNombreConEdad } from "@/lib/patientData";
 import { calcularCuenta, renglonesCobrables } from "@/lib/cuentaPaciente";
+import { redondearDinero } from "@/lib/dinero";
 import { manejarCambioNombre } from "@/lib/textoNombre";
 import { AgregarPagoDialog } from "./pages/Pagos";
 
@@ -14,9 +15,12 @@ export default function GlobalAgregarPago({
   onClose,
   initialPatientId,
   servicioSugerido,
+  soloPresupuestoId,
 }: {
   onClose: () => void;
   initialPatientId?: string;
+  /** Abono desde un folio del presupuesto: solo se ofrecen los cargos pendientes de ese folio. */
+  soloPresupuestoId?: string;
   /** Servicio que conviene cobrar (por ejemplo, el de la cita desde la que se abre): se ofrece ya capturado. */
   servicioSugerido?: { origenId: string; concepto: string; monto: number };
 }) {
@@ -228,15 +232,20 @@ export default function GlobalAgregarPago({
   const presupuestos = presupuestosPorPaciente[patientId] ?? [];
   const pagos = pagosPorPaciente[patientId] ?? [];
   const devoluciones = devolucionesPorPaciente[patientId] ?? [];
-  const tratamientosPendientes = renglonesCobrables(presupuestos, pagos, devoluciones, { incluirPropuestas: true });
   const { resumen } = calcularCuenta(presupuestos, pagos, devoluciones);
+  const folioFijo = soloPresupuestoId ? presupuestos.find((p) => p.id === soloPresupuestoId)?.folio : undefined;
+  const tratamientosPendientes = soloPresupuestoId
+    ? renglonesCobrables(presupuestos, pagos, devoluciones).filter((t) => t.presupuestoId === soloPresupuestoId && t.tipo === "cargo")
+    : renglonesCobrables(presupuestos, pagos, devoluciones, { incluirPropuestas: true });
+  const saldoDelFolio = redondearDinero(tratamientosPendientes.reduce((s, t) => s + t.pendiente, 0));
 
   return (
     <AgregarPagoDialog
       patientId={patientId}
       patientName={patient.name}
-      saldoPendienteTotal={resumen.porCobrar}
-      saldoPresupuesto={resumen.aceptadoPendienteDeCobro > 0 ? resumen.saldoPresupuesto : undefined}
+      saldoPendienteTotal={soloPresupuestoId ? saldoDelFolio : resumen.porCobrar}
+      saldoPresupuesto={!soloPresupuestoId && resumen.aceptadoPendienteDeCobro > 0 ? resumen.saldoPresupuesto : undefined}
+      folioFijo={folioFijo}
       saldoAFavor={resumen.aFavor}
       tratamientosPendientes={tratamientosPendientes}
       servicioSugerido={servicioSugerido}

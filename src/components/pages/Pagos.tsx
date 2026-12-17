@@ -37,6 +37,7 @@ import {
   idServicio,
   marcarAvance,
   renglonesCobrables,
+  resolverDevoluciones,
   type RenglonCobrable,
 } from "@/lib/cuentaPaciente";
 
@@ -371,6 +372,7 @@ export function AgregarPagoDialog({
   tratamientosPendientes,
   servicioSugerido,
   formaPagoInicial,
+  folioFijo,
   onClose,
   onSave,
   onSaveVarios,
@@ -389,6 +391,9 @@ export function AgregarPagoDialog({
   servicioSugerido?: { origenId: string; concepto: string; monto: number };
   /** Con "Cashback" el cobro se abre con la casilla de usar el saldo del paciente ya marcada (si tiene). */
   formaPagoInicial?: string;
+  /** Abono desde un folio del presupuesto: solo se pueden elegir los cargos de ese folio (sin servicios nuevos ni anticipos
+   * sueltos). Con un solo cargo pendiente se abre ya elegido; con varios, recepción elige cuáles abonar. */
+  folioFijo?: string;
   onClose: () => void;
   /** Guarda un pago ya registrado que cambió (por ejemplo, al agregarle la firma). */
   onSave: (pago: Pago) => void;
@@ -458,10 +463,11 @@ export function AgregarPagoDialog({
   const [presupuestadosDeLaCita] = useState<RenglonCobrable[] | null>(() =>
     servicioSugerido && !sugerenciaYaRegistrada ? renglonesPresupuestadosDeLaCita(tratamientosPendientes, servicioSugerido.concepto) : null
   );
-  const [seleccionados, setSeleccionados] = useState<string[]>(() => presupuestadosDeLaCita?.map((r) => r.id) ?? []);
-  const [montos, setMontos] = useState<Record<string, number>>(() =>
-    Object.fromEntries((presupuestadosDeLaCita ?? []).map((r) => [r.id, r.pendiente]))
+  const [preelegidos] = useState<RenglonCobrable[]>(() =>
+    presupuestadosDeLaCita ?? (folioFijo && tratamientosPendientes.length === 1 ? tratamientosPendientes : [])
   );
+  const [seleccionados, setSeleccionados] = useState<string[]>(() => preelegidos.map((r) => r.id));
+  const [montos, setMontos] = useState<Record<string, number>>(() => Object.fromEntries(preelegidos.map((r) => [r.id, r.pendiente])));
   /** Decisión explícita por renglón que aún no está realizado: true = se realizó hoy (se marca terminado y genera su cargo);
    * false = anticipo (queda a favor hasta que se realice). Lo ya aceptado parte en anticipo; lo SIN aceptar no parte en
    * nada: cobrarlo registra su aceptación y eso nunca se decide por omisión. */
@@ -561,8 +567,8 @@ export function AgregarPagoDialog({
     | { clave: string; tipo: "servicio" | "anticipo" };
   const opcionesLista: OpcionLista[] = [
     ...sugerencias.map((renglon): OpcionLista => ({ clave: renglon.id, tipo: "tratamiento", renglon })),
-    ...(consulta.trim() ? [{ clave: "__servicio__", tipo: "servicio" } as OpcionLista] : []),
-    { clave: "__anticipo__", tipo: "anticipo" },
+    ...(!folioFijo && consulta.trim() ? [{ clave: "__servicio__", tipo: "servicio" } as OpcionLista] : []),
+    ...(!folioFijo ? [{ clave: "__anticipo__", tipo: "anticipo" } as OpcionLista] : []),
   ];
   const elegirOpcion = (o: OpcionLista) => {
     if (o.tipo === "tratamiento") {
@@ -906,7 +912,8 @@ export function AgregarPagoDialog({
         <div className="mb-2.5 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="truncate text-lg font-semibold leading-tight text-ink" title={patientName}>
-              Agregar Pago <span className="text-sm font-normal text-ink/60">· {patientName}</span>
+              {folioFijo ? `Registrar abono · Folio ${folioFijo}` : "Agregar Pago"}{" "}
+              <span className="text-sm font-normal text-ink/60">· {patientName}</span>
             </h2>
           </div>
           <button
@@ -1161,7 +1168,13 @@ export function AgregarPagoDialog({
                     setListaAbierta(false);
                   }
                 }}
-                placeholder={tratamientosPendientes.length > 0 ? "Escribe para buscar el tratamiento…" : "Escribe el servicio que se cobra…"}
+                placeholder={
+                  folioFijo
+                    ? "Elige los cargos pendientes de este folio…"
+                    : tratamientosPendientes.length > 0
+                      ? "Escribe para buscar el tratamiento…"
+                      : "Escribe el servicio que se cobra…"
+                }
                 className={inputClass}
               />
               {listaAbierta && (
@@ -1318,7 +1331,7 @@ export function AgregarPagoDialog({
                     {renglonesElegidos.map((t) => {
                       const cambio =
                         t.tipo === "cargo"
-                          ? ""
+                          ? ` · quedará por cobrar ${formatCurrency(Math.max(0, redondearDinero(t.pendiente - (montos[t.id] ?? 0))))}`
                           : t.tipo === "propuesta"
                             ? realizacionDe(t) === true
                               ? " · se acepta y queda terminado"
@@ -1605,6 +1618,8 @@ export default function Pagos({
   // lo que autorizó y todavía no se cobra, y lo que ya se le debe cobrar (cargos menos pagos). Ver cuentaPaciente.ts.
   const tratamientosPendientes = renglonesCobrables(presupuestos, pagos, devoluciones, { incluirPropuestas: true });
   const { resumen } = calcularCuenta(presupuestos, pagos, devoluciones);
+  // A qué concepto se aplicó cada devolución (el mismo cálculo que mueve los saldos); se muestra en el historial.
+  const resolucionesDevolucion = new Map(resolverDevoluciones(pagos, devoluciones).map((r) => [r.devolucionId, r]));
   // Solo se muestra cuando hay tratamientos aceptados aún por realizar: si no, es lo mismo que el saldo por cobrar.
   const mostrarSaldoPresupuesto = resumen.aceptadoPendienteDeCobro > 0;
   /** Dinero cobrado en líneas sin tratamiento que NO se dejaron a propósito como anticipo: entra a caja pero no
@@ -1868,9 +1883,30 @@ export default function Pagos({
                     </td>
                     <td colSpan={6} className="px-6 py-2 text-xs text-danger/80">
                       ↳ {dev.tipo === "total" ? "Devolución total" : "Devolución parcial"} · {motivoDevolucionLabel[dev.motivo]}
+                      <span className="ml-1.5 text-[10px] text-ink/40">del pago del {pago.fecha}</span>
                       {dev.correccion && (
                         <span className="ml-1.5 rounded-full bg-warning/10 px-1.5 py-0.5 text-[10px] font-semibold text-warning">
                           Con corrección posterior
+                        </span>
+                      )}
+                      {resolucionesDevolucion.get(dev.id)?.aplicaciones.map((a, i) => {
+                        const linea = pago.lineas.find((l) => (l.tratamientoId ?? null) === a.tratamientoId);
+                        const concepto = a.tratamientoId ? `${linea?.folio ? `Folio ${linea.folio} · ` : ""}${linea?.label ?? "concepto"}` : "Saldo a favor";
+                        return (
+                          <span key={i} className="mt-0.5 block text-[11px] text-ink/60">
+                            {concepto}:{" "}
+                            {a.clase === "reabre_saldo"
+                              ? `baja lo pagado ${formatCurrency(a.monto)} y reabre el saldo por cobrar (el cargo sigue vigente)`
+                              : a.clase === "ajuste_cargo"
+                                ? `ajuste al cargo −${formatCurrency(a.monto)} (el saldo por cobrar no sube)`
+                                : `baja el saldo a favor ${formatCurrency(a.monto)}`}
+                          </span>
+                        );
+                      })}
+                      {(resolucionesDevolucion.get(dev.id)?.sinConcepto ?? 0) > 0 && (
+                        <span className="mt-0.5 block text-[11px] font-semibold text-warning">
+                          Falta indicar a qué concepto se aplicaron {formatCurrency(resolucionesDevolucion.get(dev.id)!.sinConcepto)}: el pago se repartió
+                          entre varios conceptos y esta devolución no lo dice, así que todavía no se refleja en ningún folio.
                         </span>
                       )}
                     </td>

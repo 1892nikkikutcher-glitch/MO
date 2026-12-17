@@ -118,6 +118,7 @@ export default function AgendaCitaDialog({
     cargarDatosPaciente,
     presupuestosPorPaciente,
     pagosPorPaciente,
+    devolucionesPorPaciente,
     citas,
     horario,
     miUid,
@@ -401,7 +402,7 @@ export default function AgendaCitaDialog({
 
   // Tratamiento ya aceptado por el paciente que todavía no se realiza (de ahí se agenda la siguiente visita).
   const tratamientosPendientes = patientId
-    ? calcularRenglones(presupuestosPorPaciente[patientId] ?? [], pagosPorPaciente[patientId] ?? [])
+    ? calcularRenglones(presupuestosPorPaciente[patientId] ?? [], pagosPorPaciente[patientId] ?? [], devolucionesPorPaciente[patientId] ?? [])
         .filter((r) => r.decision === "aceptado" && (r.avance === "por_iniciar" || r.avance === "en_curso"))
         .map((r) => ({ id: r.item.id, label: r.label }))
     : [];

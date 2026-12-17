@@ -3,8 +3,10 @@
 import { useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
 import FirmaCanvas from "@/components/FirmaCanvas";
+import { calcularCuenta, resolverDevoluciones } from "@/lib/cuentaPaciente";
 import {
   calcularDisponibleDevolucion,
+  construirDevolucion,
   devolucionValida,
   resumenDesdeDevoluciones,
   type DevolucionInput,
@@ -85,6 +87,7 @@ export default function RegistrarDevolucionDialog({
   const {
     clinicUid,
     devolucionesPorPaciente,
+    presupuestosPorPaciente,
     registrarDevolucion,
     reconciliarSaldoPendiente,
     agregarFirmaRecepcionDevolucion,
@@ -121,6 +124,16 @@ export default function RegistrarDevolucionDialog({
   const resumen = pago ? resumenDesdeDevoluciones(pago.id, devoluciones) : null;
   const disponible = pago ? calcularDisponibleDevolucion(pago, resumen) : null;
 
+  // A qué concepto se aplica la devolución. Una devolución sin concepto no mueve ningún saldo, así que nunca se guarda así
+  // cuando el pago tiene tratamientos: si el dinero que queda está en un solo concepto, se aplica a ese; si el pago se
+  // repartió entre varios, quien registra elige de cuál (y cuánto) se devuelve.
+  const restanteDeLinea = (l: Pago["lineas"][number]) => Math.max(0, redondearDinero(l.monto - (resumen?.devueltoPorLinea[l.id] ?? 0)));
+  const lineasConSaldo = pago ? pago.lineas.filter((l) => restanteDeLinea(l) > 0) : [];
+  const hayTratamientos = lineasConSaldo.some((l) => l.tratamientoId);
+  const obligaDesglose = lineasConSaldo.length >= 2 && hayTratamientos;
+  const lineaUnica = !obligaDesglose && lineasConSaldo.length === 1 && lineasConSaldo[0].tratamientoId ? lineasConSaldo[0] : null;
+  const desglosarEf = desglosar || obligaDesglose;
+
   const itemsAfectados: ItemDevolucionInput[] = pago
     ? pago.lineas
         .filter((l) => items[l.id]?.seleccionado)
@@ -134,7 +147,7 @@ export default function RegistrarDevolucionDialog({
         }))
     : [];
 
-  const montoTotal = desglosar
+  const montoTotal = desglosarEf
     ? Math.round((itemsAfectados.reduce((s, i) => s + i.montoDevuelto, 0) + (Number(montoNoAsignado) || 0)) * 100) / 100
     : Number(montoLibre) || 0;
 
@@ -147,15 +160,60 @@ export default function RegistrarDevolucionDialog({
         metodo,
         motivo,
         detalleMotivo: detalleMotivo.trim() || undefined,
-        efectoTratamiento: desglosar ? (montoNoAsignado && Number(montoNoAsignado) > 0 ? efectoGeneral || null : null) : efectoGeneral || null,
-        itemsAfectados: desglosar && itemsAfectados.length ? itemsAfectados : undefined,
-        montoNoAsignadoTratamientos: desglosar ? Number(montoNoAsignado) || 0 : montoTotal,
+        efectoTratamiento: desglosarEf
+          ? montoNoAsignado && Number(montoNoAsignado) > 0
+            ? efectoGeneral || null
+            : null
+          : lineaUnica
+            ? null
+            : efectoGeneral || null,
+        itemsAfectados: desglosarEf
+          ? itemsAfectados.length
+            ? itemsAfectados
+            : undefined
+          : lineaUnica
+            ? [
+                {
+                  lineaPagoId: lineaUnica.id,
+                  tratamientoId: lineaUnica.tratamientoId,
+                  folio: lineaUnica.folio,
+                  label: lineaUnica.label,
+                  montoDevuelto: montoTotal,
+                  efectoTratamiento: (efectoGeneral || null) as EfectoTratamiento | null,
+                },
+              ]
+            : undefined,
+        montoNoAsignadoTratamientos: desglosarEf ? Number(montoNoAsignado) || 0 : lineaUnica ? 0 : montoTotal,
         recibidoPor: metodo === "efectivo" ? { nombre: recibeNombre, relacion: recibeRelacion || undefined } : undefined,
         referenciaTransferencia: referenciaTransferencia.trim() || undefined,
       }
     : null;
 
   const validacion = pago && input ? devolucionValida(input, pago, resumen) : null;
+
+  // Vista previa de lo que la devolución le hace a la cuenta, con el mismo cálculo que usan Pagos, el selector y el reporte.
+  const efectoEnCuenta = (() => {
+    if (paso !== "confirmar" || !pago || !input || !validacion?.valido || !metodo || !motivo) return null;
+    const presupuestos = presupuestosPorPaciente[patientId] ?? [];
+    const simulada = construirDevolucion(input, "vista-previa", new Date().toISOString(), "");
+    const antes = calcularCuenta(presupuestos, pagos, devoluciones).resumen;
+    const despues = calcularCuenta(presupuestos, pagos, [...devoluciones, simulada]).resumen;
+    const nombreDe = (tratamientoId: string | null) => {
+      const l = pago.lineas.find((x) => x.tratamientoId === tratamientoId);
+      return l ? `${l.folio ? `Folio ${l.folio} · ` : ""}${l.label}` : "Saldo a favor del paciente";
+    };
+    const aplicaciones = resolverDevoluciones([pago], [simulada]).flatMap((r) => r.aplicaciones);
+    const lineas = aplicaciones.map((a) => {
+      const que =
+        a.clase === "reabre_saldo"
+          ? "el cargo sigue vigente: el pago baja y el saldo por cobrar sube"
+          : a.clase === "ajuste_cargo"
+            ? "ajuste al cargo (queda registrado aparte): el cargo baja, el saldo por cobrar no sube"
+            : "baja el saldo a favor";
+      return `${nombreDe(a.tratamientoId)}: −${formatCurrency(a.monto)} · ${que}`;
+    });
+    return { lineas, antes, despues };
+  })();
   // Lo que exige el registro final se pide en el paso donde se captura, no hasta el resumen.
   const faltaEnMetodo: string[] = [];
   if (!metodo) faltaEnMetodo.push("el método");
@@ -169,14 +227,23 @@ export default function RegistrarDevolucionDialog({
   const renglonesQueExceden = pago
     ? pago.lineas.filter((l) => {
         const sel = items[l.id];
-        if (!desglosar || !sel?.seleccionado) return false;
+        if (!desglosarEf || !sel?.seleccionado) return false;
         const devueltoPrevio = resumen?.devueltoPorLinea[l.id] ?? 0;
         const restante = Math.max(0, redondearDinero(l.monto - devueltoPrevio));
         return montoMayorQue(Number(sel.monto) || 0, restante);
       })
     : [];
-  const montoNegativo = (desglosar ? itemsAfectados.some((i) => i.montoDevuelto < 0) || Number(montoNoAsignado) < 0 : Number(montoLibre) < 0);
+  const montoNegativo = (desglosarEf ? itemsAfectados.some((i) => i.montoDevuelto < 0) || Number(montoNoAsignado) < 0 : Number(montoLibre) < 0);
   const montoNoPermitido = excedeDisponible || renglonesQueExceden.length > 0 || montoNegativo;
+  // Lo que exige este primer paso: a qué concepto se aplica y qué ocurre con el tratamiento.
+  const faltaEnDetalle: string[] = [];
+  if (desglosarEf) {
+    if (itemsAfectados.length === 0 && !(Number(montoNoAsignado) > 0)) faltaEnDetalle.push("elegir de qué concepto se devuelve");
+    if (itemsAfectados.some((i) => !i.efectoTratamiento)) faltaEnDetalle.push("qué ocurre con cada tratamiento");
+    if (Number(montoNoAsignado) > 0 && !efectoGeneral) faltaEnDetalle.push("qué ocurre con la parte sin tratamiento");
+  } else if (!efectoGeneral) {
+    faltaEnDetalle.push("qué ocurre con el tratamiento relacionado");
+  }
 
   const seleccionarPago = (p: Pago) => {
     setPago(p);
@@ -194,7 +261,7 @@ export default function RegistrarDevolucionDialog({
   const activarTotal = () => {
     setTipo("total");
     if (!pago || !disponible) return;
-    if (desglosar) {
+    if (desglosarEf) {
       const nuevos: Record<string, ItemUI> = {};
       pago.lineas.forEach((l) => {
         const devueltoPrevio = resumen?.devueltoPorLinea[l.id] ?? 0;
@@ -367,14 +434,26 @@ export default function RegistrarDevolucionDialog({
               </div>
             </div>
 
-            {pago.lineas.some((l) => l.tratamientoId) && (
-              <label className="flex items-center gap-2 text-xs font-medium text-ink/70">
-                <input type="checkbox" checked={desglosar} onChange={(e) => setDesglosar(e.target.checked)} className="h-4 w-4 accent-danger" />
-                Desglosar por renglón / tratamiento
-              </label>
+            {obligaDesglose ? (
+              <p className="rounded-lg border border-warning/30 bg-warning/10 p-2.5 text-xs text-warning">
+                Este pago se repartió entre varios conceptos. Elige de cuál se devuelve y cuánto: sin eso no se sabría a qué folio
+                corresponde el dinero.
+              </p>
+            ) : (
+              hayTratamientos && (
+                <label className="flex items-center gap-2 text-xs font-medium text-ink/70">
+                  <input type="checkbox" checked={desglosar} onChange={(e) => setDesglosar(e.target.checked)} className="h-4 w-4 accent-danger" />
+                  Desglosar por renglón / tratamiento
+                </label>
+              )
+            )}
+            {lineaUnica && !desglosarEf && (
+              <p className="text-xs text-ink/60">
+                Se aplica a: <span className="font-semibold text-ink">{lineaUnica.folio ? `Folio ${lineaUnica.folio} · ` : ""}{lineaUnica.label}</span>
+              </p>
             )}
 
-            {!desglosar && (
+            {!desglosarEf && (
               <div>
                 <label className="mb-1 block text-xs font-medium text-ink/60">Monto a devolver</label>
                 <input
@@ -406,7 +485,7 @@ export default function RegistrarDevolucionDialog({
               </div>
             )}
 
-            {desglosar && (
+            {desglosarEf && (
               <div className="space-y-2">
                 {pago.lineas.map((l) => {
                   const devueltoPrevio = resumen?.devueltoPorLinea[l.id] ?? 0;
@@ -473,13 +552,19 @@ export default function RegistrarDevolucionDialog({
               </div>
             )}
 
+            {faltaEnDetalle.length > 0 && montoTotal > 0 && (
+              <p role="status" className="text-[11px] text-warning">
+                Para continuar falta: {faltaEnDetalle.join(", ")}.
+              </p>
+            )}
+
             <div className="flex gap-3">
               <button onClick={onClose} className="flex-1 rounded-lg border border-edge/15 py-2.5 text-sm font-semibold text-ink/80 hover:bg-surface">
                 Cancelar
               </button>
               <button
                 onClick={() => setPaso("metodo")}
-                disabled={montoTotal <= 0 || montoNoPermitido}
+                disabled={montoTotal <= 0 || montoNoPermitido || faltaEnDetalle.length > 0}
                 className="flex-1 rounded-lg border border-danger/50 bg-danger/15 py-2.5 text-sm font-semibold text-danger transition-opacity hover:bg-danger/25 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 Siguiente
@@ -580,6 +665,21 @@ export default function RegistrarDevolucionDialog({
               <div className="flex justify-between"><span className="text-ink/50">Motivo</span><span className="text-ink">{motivo ? motivoDevolucionLabel[motivo] : "—"}</span></div>
               {metodo === "efectivo" && <div className="flex justify-between"><span className="text-ink/50">Recibe</span><span className="text-ink">{recibeNombre}</span></div>}
             </div>
+
+            {efectoEnCuenta && (
+              <div className="rounded-lg border border-edge/10 bg-inset p-3 text-xs" aria-label="Efecto en la cuenta del paciente">
+                <p className="mb-1 font-semibold text-ink/70">Qué cambia en la cuenta</p>
+                <ul className="space-y-0.5 text-ink/70">
+                  {efectoEnCuenta.lineas.map((t, i) => (
+                    <li key={i}>· {t}</li>
+                  ))}
+                </ul>
+                <div className="mt-2 space-y-0.5 border-t border-edge/10 pt-2">
+                  <div className="flex justify-between"><span className="text-ink/50">Pagado a cargos</span><span className="text-ink">{formatCurrency(efectoEnCuenta.antes.pagadoACargos)} → {formatCurrency(efectoEnCuenta.despues.pagadoACargos)}</span></div>
+                  <div className="flex justify-between"><span className="text-ink/50">Saldo por cobrar</span><span className="font-semibold text-ink">{formatCurrency(efectoEnCuenta.antes.porCobrar)} → {formatCurrency(efectoEnCuenta.despues.porCobrar)}</span></div>
+                </div>
+              </div>
+            )}
 
             {validacion && !validacion.valido && <p className="text-xs text-danger">{validacion.motivo}</p>}
             {errorGuardar && <p className="text-xs text-danger">{errorGuardar}</p>}

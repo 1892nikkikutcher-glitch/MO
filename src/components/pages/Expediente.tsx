@@ -36,7 +36,8 @@ import AbrirWhatsAppPrompt from "@/components/AbrirWhatsAppPrompt";
 import AvisoNoCabeEnHoja from "@/components/AvisoNoCabeEnHoja";
 import { slugify } from "@/lib/textoNombre";
 import AceptacionPropuestaPanel from "./AceptacionPropuestaPanel";
-import { aceptarPropuesta, calcularCuenta, marcarAvance } from "@/lib/cuentaPaciente";
+import { aceptarPropuesta, calcularCuenta, marcarAvance, resumenDeFolio } from "@/lib/cuentaPaciente";
+import GlobalAgregarPago from "@/components/GlobalAgregarPago";
 import {
   avanceClinicoLabel,
   avanceClinicoOptions,
@@ -301,6 +302,8 @@ function PresupuestosTab({
   const [view, setView] = useState<"list" | "form" | "comparativa">("list");
   /** Presupuesto cuyo panel de "qué autorizó el paciente" está abierto. */
   const [aceptandoId, setAceptandoId] = useState<string | null>(null);
+  /** Folio desde el que se está registrando un abono (reutiliza el formulario de Pagos). */
+  const [abonandoId, setAbonandoId] = useState<string | null>(null);
   const [editingBudget, setEditingBudget] = useState<SavedBudget | null>(null);
   const [editingComparativa, setEditingComparativa] = useState<ComparativaRehabilitacion | null>(null);
   const [printComparativa, setPrintComparativa] = useState<ComparativaRehabilitacion | null>(null);
@@ -731,6 +734,34 @@ function PresupuestosTab({
                     ))}
                   </div>
                   <p className="mt-1.5 text-[11px] text-ink/40">{textoAutoriaPresupuesto(p, nombresDeDispositivos)}</p>
+                  {(() => {
+                    const r = resumenDeFolio(cuenta.renglones, p.id);
+                    const cifras: { etiqueta: string; valor: number; titulo: string; resalta?: boolean }[] = [
+                      { etiqueta: "Cotizado", valor: r.cotizado, titulo: "Suma de lo cotizado en este folio." },
+                      { etiqueta: "Autorizado", valor: r.autorizado, titulo: "Lo que el paciente autorizó y sigue vigente." },
+                      { etiqueta: "Cargos generados", valor: r.cargosGenerados, titulo: "Lo autorizado que ya corresponde cobrar (realizado, o cobro desde la aceptación)." },
+                      { etiqueta: "Pagado neto", valor: r.pagadoNeto, titulo: "Lo pagado a este folio menos lo devuelto." },
+                      { etiqueta: "Saldo por cobrar", valor: r.saldoPorCobrar, titulo: "Solo los cargos que ya corresponde cobrar y aún no se pagan.", resalta: true },
+                    ];
+                    return (
+                      <dl aria-label={`Resumen del folio ${p.folio}`} className="mt-2 flex flex-wrap gap-x-4 gap-y-1 rounded-lg border border-edge/10 bg-inset px-3 py-1.5 text-[11px]">
+                        {cifras.map((c) => (
+                          <div key={c.etiqueta} title={c.titulo} className="flex items-baseline gap-1.5">
+                            <dt className="text-ink/50">{c.etiqueta}</dt>
+                            <dd className={`tabular-nums ${c.resalta && c.valor > 0 ? "font-semibold text-warning" : "font-medium text-ink/80"}`}>{formatCurrency(c.valor)}</dd>
+                          </div>
+                        ))}
+                        {r.saldoPorCobrar > 0 && (
+                          <button
+                            onClick={() => setAbonandoId(p.id)}
+                            className="ml-auto rounded-full border border-success/40 bg-success/10 px-2.5 py-0.5 text-[11px] font-semibold text-success transition-colors hover:bg-success/20"
+                          >
+                            Registrar abono
+                          </button>
+                        )}
+                      </dl>
+                    );
+                  })()}
                   <div className="mt-2 flex flex-wrap items-center gap-3">
                     <span className="font-semibold text-accent">{formatCurrency(p.total)}</span>
                     <span className="text-xs text-ink/40">{p.fecha}</span>
@@ -863,6 +894,10 @@ function PresupuestosTab({
             ))}
           </div>
         </div>
+      )}
+
+      {abonandoId && (
+        <GlobalAgregarPago initialPatientId={patient.id} soloPresupuestoId={abonandoId} onClose={() => setAbonandoId(null)} />
       )}
 
       {comparativas.length > 0 && (

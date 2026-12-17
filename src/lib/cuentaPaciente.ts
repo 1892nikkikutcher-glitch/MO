@@ -17,10 +17,11 @@
  *  - Uno de esos que sigue "pendiente" y sin pagos es una propuesta: deja de contar como deuda. No se borra
  *    ni se modifica; `propuestasAntiguasSinDecision` lista cuáles son para que alguien las revise. */
 
-import { montoMayorQue, redondearDinero } from "./dinero";
+import { montoMayorQue, montosIguales, redondearDinero } from "./dinero";
 import type {
   AvanceClinico,
   DevolucionPago,
+  EfectoTratamiento,
   LineItem,
   ModalidadCobro,
   Pago,
@@ -93,6 +94,125 @@ type Movimientos = {
 
 const sumar = (m: Map<string, number>, id: string, monto: number) => m.set(id, (m.get(id) ?? 0) + monto);
 
+/** Qué le hace una devolución a la cuenta:
+ * - "reabre_saldo": el pago aplicado al cargo baja y el cargo sigue vigente (el saldo por cobrar sube). Es el caso de
+ *   «el tratamiento continúa» y del dinero devuelto por haberlo cobrado mal (error de cobro, pago duplicado).
+ * - "ajuste_cargo": el cargo mismo baja (bonificación, tratamiento cancelado o referido, no realizado); el saldo no sube.
+ * - "a_favor": dinero que no estaba ligado a ningún tratamiento; solo baja el saldo a favor. */
+export type ClaseAplicacionDevolucion = "reabre_saldo" | "ajuste_cargo" | "a_favor";
+
+export type AplicacionDevolucion = {
+  /** Renglón al que se aplicó; null si el dinero no estaba ligado a un tratamiento. */
+  tratamientoId: string | null;
+  monto: number;
+  efecto: EfectoTratamiento | null;
+  clase: ClaseAplicacionDevolucion;
+};
+
+export type ResolucionDevolucion = {
+  devolucionId: string;
+  pagoOrigenId: string;
+  aplicaciones: AplicacionDevolucion[];
+  /** Parte que no se pudo ligar a un concepto: el pago original se repartió entre varios y la devolución (anterior a
+   * pedir esa elección) no dice de cuál. Mientras no se aclare, no mueve ningún saldo. */
+  sinConcepto: number;
+};
+
+function claseDeAplicacion(efecto: EfectoTratamiento | null | undefined, motivo: DevolucionPago["motivo"]): ClaseAplicacionDevolucion {
+  // Dinero devuelto por haberlo cobrado mal (error de cobro, pago duplicado): el cargo sigue vigente y por eso el pago
+  // aplicado baja y el saldo se reabre, igual que cuando el tratamiento continúa. Solo la bonificación o un
+  // tratamiento cancelado/referido reducen el cargo mismo.
+  const cobroIndebido = motivo === "error_cobro" || motivo === "pago_duplicado";
+  return efecto === "continua" || (efecto === "solo_financiero" && cobroIndebido) ? "reabre_saldo" : "ajuste_cargo";
+}
+
+/** Decide, para cada devolución completada, a qué concepto (renglón) del pago original se aplicó. Se usa el desglose
+ * guardado (`itemsAfectados`); lo que quedó sin desglosar se liga al pago original: si lo que aún queda de ese pago está
+ * en un solo concepto, es ese; si la devolución agota el pago, se reparte tal cual; si el pago se repartió entre varios
+ * conceptos y la devolución no dice de cuál, queda como `sinConcepto` (hay que aclararla, no se adivina). */
+export function resolverDevoluciones(pagos: Pago[], devoluciones: DevolucionPago[]): ResolucionDevolucion[] {
+  const completadas = devoluciones
+    .filter((d) => d.estado === "completada")
+    .sort((a, b) => (a.completadoEn ?? a.creadoEn).localeCompare(b.completadoEn ?? b.creadoEn));
+  const pagoPorId = new Map(pagos.map((p) => [p.id, p]));
+  // Lo que queda de cada línea de pago después de las devoluciones con desglose (todas, para que el orden no importe).
+  const restante = new Map<string, number>();
+  const clave = (pagoId: string, lineaId: string) => `${pagoId}|${lineaId}`;
+  pagos.forEach((p) => p.lineas.forEach((l) => restante.set(clave(p.id, l.id), l.monto)));
+  completadas.forEach((d) =>
+    (d.itemsAfectados ?? []).forEach((i) => {
+      const k = clave(d.pagoOrigenId, i.lineaPagoId);
+      if (restante.has(k)) restante.set(k, redondearDinero((restante.get(k) ?? 0) - i.montoDevuelto));
+    })
+  );
+
+  return completadas.map((d) => {
+    const aplicaciones: AplicacionDevolucion[] = [];
+    let sinConcepto = 0;
+    let desglosado = 0;
+    (d.itemsAfectados ?? []).forEach((i) => {
+      desglosado = redondearDinero(desglosado + i.montoDevuelto);
+      aplicaciones.push(
+        i.tratamientoId
+          ? { tratamientoId: i.tratamientoId, monto: i.montoDevuelto, efecto: i.efectoTratamiento, clase: claseDeAplicacion(i.efectoTratamiento, d.motivo) }
+          : { tratamientoId: null, monto: i.montoDevuelto, efecto: i.efectoTratamiento, clase: "a_favor" }
+      );
+    });
+
+    const resto = redondearDinero(d.montoNoAsignadoTratamientos ?? Math.max(0, d.monto - desglosado));
+    if (resto <= 0) return { devolucionId: d.id, pagoOrigenId: d.pagoOrigenId, aplicaciones, sinConcepto };
+
+    const efecto = d.efectoTratamiento ?? null;
+    const origen = pagoPorId.get(d.pagoOrigenId);
+    // Conceptos del pago original que todavía tienen dinero: cada tratamiento aparte; lo no ligado a tratamiento, junto.
+    const conceptos = new Map<string | null, { lineas: string[]; restante: number }>();
+    origen?.lineas.forEach((l) => {
+      const r = restante.get(clave(origen.id, l.id)) ?? 0;
+      if (r <= 0) return;
+      const id = l.tratamientoId ?? null;
+      const c = conceptos.get(id) ?? { lineas: [], restante: 0 };
+      c.lineas.push(l.id);
+      c.restante = redondearDinero(c.restante + r);
+      conceptos.set(id, c);
+    });
+    const aplicarA = (tratamientoId: string | null, monto: number) => {
+      const c = conceptos.get(tratamientoId);
+      let pendiente = monto;
+      c?.lineas.forEach((lineaId) => {
+        if (!origen || pendiente <= 0) return;
+        const k = clave(origen.id, lineaId);
+        const quitar = Math.min(pendiente, restante.get(k) ?? 0);
+        restante.set(k, redondearDinero((restante.get(k) ?? 0) - quitar));
+        pendiente = redondearDinero(pendiente - quitar);
+      });
+      aplicaciones.push({ tratamientoId, monto, efecto, clase: tratamientoId ? claseDeAplicacion(efecto, d.motivo) : "a_favor" });
+    };
+
+    if (!origen || conceptos.size === 0) {
+      // Sin pago original conocido (o ya sin dinero): se conserva el criterio de siempre, baja el saldo a favor.
+      aplicaciones.push({ tratamientoId: null, monto: resto, efecto, clase: "a_favor" });
+    } else if (conceptos.size === 1) {
+      const [[id, c]] = [...conceptos.entries()];
+      const aplicado = Math.min(resto, c.restante);
+      aplicarA(id, aplicado);
+      sinConcepto = redondearDinero(resto - aplicado);
+    } else if (montosIguales(resto, [...conceptos.values()].reduce((s, c) => redondearDinero(s + c.restante), 0))) {
+      conceptos.forEach((c, id) => aplicarA(id, c.restante));
+    } else {
+      sinConcepto = resto;
+    }
+    return { devolucionId: d.id, pagoOrigenId: d.pagoOrigenId, aplicaciones, sinConcepto };
+  });
+}
+
+/** Devoluciones cuyo pago se repartió entre varios conceptos y que no dicen cuál: no se pueden conciliar con ningún
+ * folio hasta que alguien aclare a qué concepto se aplicaron. */
+export function devolucionesSinConcepto(pagos: Pago[], devoluciones: DevolucionPago[]): { devolucionId: string; pagoOrigenId: string; monto: number }[] {
+  return resolverDevoluciones(pagos, devoluciones)
+    .filter((r) => r.sinConcepto > 0)
+    .map((r) => ({ devolucionId: r.devolucionId, pagoOrigenId: r.pagoOrigenId, monto: r.sinConcepto }));
+}
+
 function movimientosDe(pagos: Pago[], devoluciones: DevolucionPago[]): Movimientos {
   const pagadoPorRenglon = new Map<string, number>();
   const devueltoContinua = new Map<string, number>();
@@ -106,27 +226,20 @@ function movimientosDe(pagos: Pago[], devoluciones: DevolucionPago[]): Movimient
     })
   );
   let devueltoSinAsignar = 0;
-  devoluciones
-    .filter((d) => d.estado === "completada")
-    .forEach((d) => {
-      devueltoSinAsignar += d.montoNoAsignadoTratamientos ?? 0;
-      // Dinero devuelto por haberlo cobrado mal (error de cobro, pago duplicado): el cargo sigue vigente y por eso el pago
-      // aplicado baja y el saldo se reabre, igual que cuando el tratamiento continúa. Solo la bonificación o un
-      // tratamiento cancelado/referido reducen el cargo mismo.
-      const cobroIndebido = d.motivo === "error_cobro" || d.motivo === "pago_duplicado";
-      (d.itemsAfectados ?? []).forEach((i) => {
-        if (!i.tratamientoId) return;
-        if (i.efectoTratamiento === "continua" || (i.efectoTratamiento === "solo_financiero" && cobroIndebido)) {
-          sumar(devueltoContinua, i.tratamientoId, i.montoDevuelto);
-        } else {
-          sumar(devueltoOtro, i.tratamientoId, i.montoDevuelto);
-          // Un reembolso porque el tratamiento se canceló o se refirió cierra ese renglón, aunque nadie lo marcara.
-          if (i.efectoTratamiento === "cancelado" || i.efectoTratamiento === "referido") {
-            sumar(devueltoCierra, i.tratamientoId, i.montoDevuelto);
-          }
-        }
-      });
-    });
+  resolverDevoluciones(pagos, devoluciones).forEach((r) =>
+    r.aplicaciones.forEach((a) => {
+      if (a.clase === "a_favor") {
+        // Solo lo que el desglose marcó como no ligado a un tratamiento (o lo que no tiene pago conocido).
+        devueltoSinAsignar += a.monto;
+      } else if (a.tratamientoId && a.clase === "reabre_saldo") {
+        sumar(devueltoContinua, a.tratamientoId, a.monto);
+      } else if (a.tratamientoId) {
+        sumar(devueltoOtro, a.tratamientoId, a.monto);
+        // Un reembolso porque el tratamiento se canceló o se refirió cierra ese renglón, aunque nadie lo marcara.
+        if (a.efecto === "cancelado" || a.efecto === "referido") sumar(devueltoCierra, a.tratamientoId, a.monto);
+      }
+    })
+  );
   return {
     pagadoPorRenglon,
     devueltoContinua,
@@ -228,6 +341,32 @@ export function calcularCuenta(presupuestos: SavedBudget[], pagos: Pago[], devol
       aFavor: redondearDinero(suma((r) => r.aFavor) + mov.sinAsignar),
       saldoPresupuesto: redondearDinero(porCobrar + aceptadoPendienteDeCobro),
     },
+  };
+}
+
+/** Las cinco cifras de un folio, calculadas con los mismos renglones que usan Pagos, el selector y el reporte. */
+export type ResumenFolio = {
+  /** Lo cotizado en el folio (suma de sus renglones, aceptados o no). */
+  cotizado: number;
+  /** Lo que el paciente autorizó y sigue vigente (sin cancelados ni referidos). */
+  autorizado: number;
+  /** Cargos que ya corresponde cobrar (netos de ajustes). */
+  cargosGenerados: number;
+  /** Lo pagado a los renglones del folio, neto de devoluciones. */
+  pagadoNeto: number;
+  /** Solo los cargos que ya corresponde cobrar y aún no se pagan. */
+  saldoPorCobrar: number;
+};
+
+export function resumenDeFolio(renglones: RenglonCuenta[], presupuestoId: string): ResumenFolio {
+  const delFolio = renglones.filter((r) => r.presupuestoId === presupuestoId);
+  const suma = (f: (r: RenglonCuenta) => number) => redondearDinero(delFolio.reduce((s, r) => s + f(r), 0));
+  return {
+    cotizado: suma((r) => r.price),
+    autorizado: suma((r) => (r.decision === "aceptado" && r.avance !== "cancelado" ? r.price : 0)),
+    cargosGenerados: suma((r) => r.cargo),
+    pagadoNeto: suma((r) => Math.max(0, r.pagado)),
+    saldoPorCobrar: suma((r) => r.porCobrar),
   };
 }
 
