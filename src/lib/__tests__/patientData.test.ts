@@ -131,7 +131,14 @@ describe("computeTratamientosPendientes — con devoluciones", () => {
     expect(pendientes.find((t) => t.id === "trat-B")).toBeUndefined();
   });
 
-  it.each(["cancelado", "referido", "pendiente", "solo_financiero"] as const)(
+  it("'solo_financiero' (sin cambio clínico) reabre el saldo del cargo salvo que el motivo sea una bonificación", () => {
+    const item = { lineaPagoId: "linea-A", tratamientoId: "trat-A", folio: "F-1", label: "A", montoDevuelto: 500, efectoTratamiento: "solo_financiero" as const };
+    const sinBonificacion = computeTratamientosPendientes([presupuesto], [pago], [devolucion({ motivo: "otro", itemsAfectados: [item] })]);
+    expect(sinBonificacion.find((t) => t.id === "trat-A")?.pendiente).toBe(500);
+    expect(computeTratamientosPendientes([presupuesto], [pago], [devolucion({ motivo: "cortesia_bonificacion", itemsAfectados: [item] })])).toEqual([]);
+  });
+
+  it.each(["cancelado", "referido", "pendiente"] as const)(
     "efectoTratamiento '%s' nunca genera una cuenta por cobrar automática",
     (efecto) => {
       const pendientes = computeTratamientosPendientes(

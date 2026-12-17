@@ -38,6 +38,7 @@ import { slugify } from "@/lib/textoNombre";
 import AceptacionPropuestaPanel from "./AceptacionPropuestaPanel";
 import { aceptarPropuesta, calcularCuenta, marcarAvance, resumenDeFolio } from "@/lib/cuentaPaciente";
 import GlobalAgregarPago from "@/components/GlobalAgregarPago";
+import MenuDesplegable, { type OpcionMenu } from "@/components/MenuDesplegable";
 import {
   avanceClinicoLabel,
   avanceClinicoOptions,
@@ -275,6 +276,7 @@ function PresupuestosTab({
   prefillPresupuesto,
   onConsumirPrefillPresupuesto,
   onCargarPrefill,
+  onVerRecibos,
 }: {
   patient: Patient;
   presupuestos: SavedBudget[];
@@ -284,6 +286,8 @@ function PresupuestosTab({
   onConsumirPrefillPresupuesto: () => void;
   /** Abre Nuevo Presupuesto con estos renglones ya cargados (ver PropuestaDesdeOdontograma). */
   onCargarPrefill: (items: PresupuestoPrefillItem[]) => void;
+  /** Lleva a la pestaña Pagos (recibos del paciente). */
+  onVerRecibos: () => void;
 }) {
   const {
     perfilDoctor,
@@ -389,6 +393,8 @@ function PresupuestosTab({
   const [printTarget, setPrintTarget] = useState<SavedBudget | null>(null);
   const [printAll, setPrintAll] = useState(false);
   const [vistaPreviaCompleto, setVistaPreviaCompleto] = useState(false);
+  /** Vista previa de un solo folio (menú «Ver presupuesto» de cada folio). */
+  const [vistaPreviaFolio, setVistaPreviaFolio] = useState<SavedBudget | null>(null);
   const [enviandoWhatsAppId, setEnviandoWhatsAppId] = useState<string | null>(null);
   const [enviandoCompleto, setEnviandoCompleto] = useState(false);
   const [presupuestoAEliminar, setPresupuestoAEliminar] = useState<SavedBudget | null>(null);
@@ -612,33 +618,28 @@ function PresupuestosTab({
         <div className="flex flex-wrap items-center gap-2">
           {presupuestos.length > 0 && (
             <>
-              <span className="text-xs text-ink/40">
-                {foliosSeleccionados.size > 0
-                  ? `${presupuestosParaCompleto.length} de ${presupuestos.length} folio(s) marcados`
-                  : "Marca folios abajo para elegir cuáles incluir (si no, va todo)"}
-              </span>
-              <button
-                onClick={() => setVistaPreviaCompleto(true)}
-                title="Ver el presupuesto completo antes de imprimirlo o enviarlo, por si necesita alguna corrección"
-                className="rounded-lg border border-edge/15 px-4 py-2 text-xs font-semibold text-ink/70 transition-colors hover:bg-surface"
-              >
-                Vista previa
-              </button>
-              <button
-                onClick={() => setPrintAll(true)}
-                title="Imprime los folios marcados (o todos, si no marcaste ninguno) juntos, con el total general"
-                className="rounded-lg border border-edge/15 px-4 py-2 text-xs font-semibold text-ink/70 transition-colors hover:bg-surface"
-              >
-                Imprimir presupuesto completo
-              </button>
-              <button
-                onClick={enviarPresupuestoCompleto}
-                disabled={enviandoCompleto}
-                title="Envía por WhatsApp los folios marcados (o todos, si no marcaste ninguno) juntos, con el total general"
-                className="rounded-lg border border-success/40 px-4 py-2 text-xs font-semibold text-success transition-colors hover:bg-success/10 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {enviandoCompleto ? "Generando PDF…" : "Enviar presupuesto completo"}
-              </button>
+              {presupuestos.length > 1 && (
+                <>
+                  <span className="text-xs text-ink/40">
+                    {foliosSeleccionados.size > 0
+                      ? `${presupuestosParaCompleto.length} de ${presupuestos.length} folio(s) marcados`
+                      : "Marca varios folios para compartirlos juntos"}
+                  </span>
+                  <MenuDesplegable
+                    etiqueta={foliosSeleccionados.size >= 2 ? `Compartir selección (${foliosSeleccionados.size})` : "Ver presupuesto completo"}
+                    className={
+                      foliosSeleccionados.size >= 2
+                        ? "rounded-lg border border-accent/50 bg-accent/10 px-4 py-2 text-xs font-semibold text-accent transition-colors hover:bg-accent/20"
+                        : "rounded-lg border border-edge/15 px-4 py-2 text-xs font-semibold text-ink/70 transition-colors hover:bg-surface"
+                    }
+                    opciones={[
+                      { etiqueta: "Vista previa", onClick: () => setVistaPreviaCompleto(true) },
+                      { etiqueta: "Imprimir", onClick: () => setPrintAll(true) },
+                      { etiqueta: enviandoCompleto ? "Generando PDF…" : "Enviar por WhatsApp", onClick: enviarPresupuestoCompleto, deshabilitada: enviandoCompleto },
+                    ]}
+                  />
+                </>
+              )}
             </>
           )}
           <button
@@ -673,15 +674,14 @@ function PresupuestosTab({
         </div>
       ) : (
         <div className="overflow-hidden rounded-2xl border border-edge/10 bg-surface print:hidden">
-          <div className="grid grid-cols-[24px_64px_1fr_auto] gap-3 border-b border-edge/10 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-ink/40">
+          <div className="grid grid-cols-[24px_64px_1fr] gap-3 border-b border-edge/10 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-ink/40">
             <span />
             <span>Folio</span>
             <span>Tratamiento</span>
-            <span className="text-right">Acción</span>
           </div>
           <div className="divide-y divide-edge/5">
             {presupuestos.map((p) => (
-              <div key={p.id} className="grid grid-cols-[24px_64px_1fr_auto] items-start gap-3 px-4 py-4">
+              <div key={p.id} className="grid grid-cols-[24px_64px_1fr] items-start gap-3 px-4 py-4">
                 <input
                   type="checkbox"
                   checked={foliosSeleccionados.has(p.id)}
@@ -736,121 +736,168 @@ function PresupuestosTab({
                   <p className="mt-1.5 text-[11px] text-ink/40">{textoAutoriaPresupuesto(p, nombresDeDispositivos)}</p>
                   {(() => {
                     const r = resumenDeFolio(cuenta.renglones, p.id);
-                    const cifras: { etiqueta: string; valor: number; titulo: string; resalta?: boolean }[] = [
+                    const delFolio = cuenta.renglones.filter((x) => x.presupuestoId === p.id);
+                    const hayAceptado = delFolio.some((x) => x.decision === "aceptado");
+                    const hayPendiente = delFolio.some((x) => x.decision === "pendiente");
+                    const idsDelFolio = new Set(p.items.map((i) => i.id));
+                    const recibosDelFolio = (pagosDeTodos[patient.id] ?? []).filter((pg) => pg.lineas.some((l) => l.tratamientoId && idsDelFolio.has(l.tratamientoId)));
+                    // Una sola acción principal, según en qué punto va el folio.
+                    const principal: "aceptar" | "abono" | "al_terminar" | "recibos" | null =
+                      p.origen !== "servicio" && !hayAceptado && hayPendiente
+                        ? "aceptar"
+                        : r.saldoPorCobrar > 0
+                          ? "abono"
+                          : r.autorizadoFuturo > 0
+                            ? "al_terminar"
+                            : recibosDelFolio.length > 0 && r.cargosGenerados > 0
+                              ? "recibos"
+                              : null;
+                    const cifras: { etiqueta: string; valor: number; titulo: string }[] = [
                       { etiqueta: "Cotizado", valor: r.cotizado, titulo: "Suma de lo cotizado en este folio." },
                       { etiqueta: "Autorizado", valor: r.autorizado, titulo: "Lo que el paciente autorizó y sigue vigente." },
                       { etiqueta: "Cargos generados", valor: r.cargosGenerados, titulo: "Lo autorizado que ya corresponde cobrar (realizado, o cobro desde la aceptación)." },
                       { etiqueta: "Pagado neto", valor: r.pagadoNeto, titulo: "Lo pagado a este folio menos lo devuelto." },
-                      { etiqueta: "Saldo por cobrar", valor: r.saldoPorCobrar, titulo: "Solo los cargos que ya corresponde cobrar y aún no se pagan.", resalta: true },
+                      { etiqueta: "Devoluciones", valor: r.devoluciones, titulo: "Dinero devuelto que se aplicó a este folio." },
+                      { etiqueta: "Saldo pendiente", valor: r.saldoPorCobrar, titulo: "Cargos generados menos lo pagado neto." },
+                    ];
+                    const opcionesMas: OpcionMenu[] = [
+                      ...(p.origen !== "servicio" && principal !== "aceptar"
+                        ? [{ etiqueta: hayAceptado ? "Ver o cambiar lo autorizado" : "Registrar aceptación", onClick: () => setAceptandoId(aceptandoId === p.id ? null : p.id) }]
+                        : []),
+                      ...(recibosDelFolio.length > 0 && principal !== "recibos" ? [{ etiqueta: "Ver recibos", onClick: onVerRecibos }] : []),
+                      { etiqueta: "Editar", onClick: () => { setEditingBudget(p); setView("form"); } },
+                      { etiqueta: "Eliminar", onClick: () => setPresupuestoAEliminar(p), peligrosa: true },
+                    ];
+                    const opcionesVer: OpcionMenu[] = [
+                      { etiqueta: "Vista previa", onClick: () => setVistaPreviaFolio(p) },
+                      { etiqueta: "Imprimir", onClick: () => setPrintTarget(p) },
+                      { etiqueta: enviandoWhatsAppId === p.id ? "Generando PDF…" : "Enviar por WhatsApp", onClick: () => enviarPresupuestoGuardado(p), deshabilitada: enviandoWhatsAppId === p.id },
                     ];
                     return (
-                      <dl aria-label={`Resumen del folio ${p.folio}`} className="mt-2 flex flex-wrap gap-x-4 gap-y-1 rounded-lg border border-edge/10 bg-inset px-3 py-1.5 text-[11px]">
-                        {cifras.map((c) => (
-                          <div key={c.etiqueta} title={c.titulo} className="flex items-baseline gap-1.5">
-                            <dt className="text-ink/50">{c.etiqueta}</dt>
-                            <dd className={`tabular-nums ${c.resalta && c.valor > 0 ? "font-semibold text-warning" : "font-medium text-ink/80"}`}>{formatCurrency(c.valor)}</dd>
-                          </div>
-                        ))}
-                        {r.saldoPorCobrar > 0 && (
-                          <button
-                            onClick={() => setAbonandoId(p.id)}
-                            className="ml-auto rounded-full border border-success/40 bg-success/10 px-2.5 py-0.5 text-[11px] font-semibold text-success transition-colors hover:bg-success/20"
+                      <div className="mt-2 space-y-2">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="font-semibold text-accent">{formatCurrency(p.total)}</span>
+                          <span className="text-xs text-ink/40">{p.fecha}</span>
+                          <select
+                            value={p.estado ?? "pendiente"}
+                            onChange={(e) => {
+                              const nuevoEstado = e.target.value as EstadoPresupuesto;
+                              // Aceptar abre el panel de "qué autorizó": se puede aceptar todo o solo una parte.
+                              if (nuevoEstado === "aceptado") {
+                                setAceptandoId(p.id);
+                                return;
+                              }
+                              setPresupuestos((prev) => prev.map((b) => (b.id === p.id ? { ...b, estado: nuevoEstado } : b)));
+                            }}
+                            title="Decisión del paciente"
+                            className={`rounded-full border-0 py-0.5 pl-2 pr-1 text-[10px] font-semibold uppercase tracking-wide outline-none ${estadoPresupuestoColor[p.estado ?? "pendiente"]}`}
                           >
-                            Registrar abono
-                          </button>
-                        )}
-                      </dl>
+                            {presupuestoEstadoOptions.map((estado) => {
+                              // Lo ya autorizado no se "rechaza" ni "vence": solo la parte pendiente. Y "no elegida" se
+                              // marca sola al aceptar la otra alternativa.
+                              const bloqueado =
+                                (estado === "no_elegida" && (p.estado ?? "pendiente") !== "no_elegida") ||
+                                (Boolean(p.aceptacion) && estado !== "aceptado") ||
+                                (p.origen === "servicio" && estado !== "aceptado");
+                              return (
+                                <option key={estado} value={estado} disabled={bloqueado}>
+                                  {estadoPresupuestoLabel[estado]}
+                                </option>
+                              );
+                            })}
+                          </select>
+                          {p.aceptacion && p.aceptacion.itemIds.length < p.items.length && (
+                            <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-semibold text-accent">
+                              Aceptación parcial: {p.aceptacion.itemIds.length} de {p.items.length}
+                            </span>
+                          )}
+                          {p.grupoAlternativas && (
+                            <span className="rounded-full bg-ink/10 px-2 py-0.5 text-[10px] font-semibold text-ink/60" title="Es una de las opciones de una comparativa: el paciente elige una.">
+                              Alternativa
+                            </span>
+                          )}
+                          {p.origen === "servicio" && (
+                            <span className="rounded-full bg-success/10 px-2 py-0.5 text-[10px] font-semibold text-success">Servicio realizado</span>
+                          )}
+                          {!p.aceptacion && estaVencido(p.fechaVigenciaHasta, p.estado) && (
+                            <span className="flex items-center gap-1.5 rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-semibold text-warning">
+                              Vencido — verifica que los precios sigan vigentes
+                              <button
+                                onClick={() =>
+                                  setPresupuestos((prev) =>
+                                    prev.map((b) => (b.id === p.id ? { ...b, fechaVigenciaHasta: renovarVigencia(b.vigenciaDias ?? 30) } : b))
+                                  )
+                                }
+                                className="underline decoration-warning/50 underline-offset-2 hover:decoration-warning"
+                              >
+                                Renovar vigencia
+                              </button>
+                            </span>
+                          )}
+                        </div>
+
+                        <details className="group rounded-lg border border-edge/10 bg-inset text-[11px]">
+                          <summary className="flex cursor-pointer list-none flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3 py-1.5">
+                            <span className="text-ink/50">Por cobrar hoy</span>
+                            <span className={`text-sm tabular-nums ${r.saldoPorCobrar > 0 ? "font-bold text-warning" : "font-semibold text-ink/70"}`}>{formatCurrency(r.saldoPorCobrar)}</span>
+                            {r.autorizadoFuturo > 0 && (
+                              <span className="text-ink/50">
+                                · Autorizado, se cobra al terminar: <span className="tabular-nums text-ink/70">{formatCurrency(r.autorizadoFuturo)}</span>
+                              </span>
+                            )}
+                            <span className="ml-auto text-accent underline decoration-accent/40 underline-offset-2 group-open:hidden">Ver detalle</span>
+                            <span className="ml-auto hidden text-accent underline decoration-accent/40 underline-offset-2 group-open:inline">Ocultar detalle</span>
+                          </summary>
+                          <dl aria-label={`Resumen del folio ${p.folio}`} className="grid grid-cols-2 gap-x-4 gap-y-1 border-t border-edge/10 px-3 py-2 sm:grid-cols-3">
+                            {cifras.map((c) => (
+                              <div key={c.etiqueta} title={c.titulo} className="flex items-baseline justify-between gap-2">
+                                <dt className="text-ink/50">{c.etiqueta}</dt>
+                                <dd className="font-medium tabular-nums text-ink/80">{formatCurrency(c.valor)}</dd>
+                              </div>
+                            ))}
+                            <div title="Autorizado que todavía no es cargo: se cobrará al terminar el procedimiento (menos lo recibido por adelantado)." className="col-span-full flex items-baseline justify-between gap-2 border-t border-edge/10 pt-1">
+                              <dt className="text-ink/50">Autorizado, se cobrará en una etapa futura</dt>
+                              <dd className="font-medium tabular-nums text-ink/80">{formatCurrency(r.autorizadoFuturo)}</dd>
+                            </div>
+                          </dl>
+                        </details>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {principal === "aceptar" && (
+                            <button
+                              onClick={() => setAceptandoId(aceptandoId === p.id ? null : p.id)}
+                              className="rounded-lg border border-accent/50 bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/20"
+                            >
+                              Registrar aceptación
+                            </button>
+                          )}
+                          {principal === "abono" && (
+                            <button
+                              onClick={() => setAbonandoId(p.id)}
+                              className="rounded-lg border border-success/50 bg-success/10 px-3 py-1.5 text-xs font-semibold text-success transition-colors hover:bg-success/20"
+                            >
+                              Registrar abono
+                            </button>
+                          )}
+                          {principal === "al_terminar" && (
+                            <span className="rounded-lg border border-edge/15 bg-inset px-3 py-1.5 text-xs font-medium text-ink/60">
+                              Se cobra al terminar el procedimiento
+                            </span>
+                          )}
+                          {principal === "recibos" && (
+                            <button
+                              onClick={onVerRecibos}
+                              className="rounded-lg border border-edge/20 px-3 py-1.5 text-xs font-semibold text-ink/80 transition-colors hover:bg-surface"
+                            >
+                              Ver recibos
+                            </button>
+                          )}
+                          <MenuDesplegable etiqueta="Ver presupuesto" opciones={opcionesVer} alinear="izquierda" />
+                          <MenuDesplegable etiqueta="Más opciones" opciones={opcionesMas} />
+                        </div>
+                      </div>
                     );
                   })()}
-                  <div className="mt-2 flex flex-wrap items-center gap-3">
-                    <span className="font-semibold text-accent">{formatCurrency(p.total)}</span>
-                    <span className="text-xs text-ink/40">{p.fecha}</span>
-                    <select
-                      value={p.estado ?? "pendiente"}
-                      onChange={(e) => {
-                        const nuevoEstado = e.target.value as EstadoPresupuesto;
-                        // Aceptar abre el panel de "qué autorizó": se puede aceptar todo o solo una parte.
-                        if (nuevoEstado === "aceptado") {
-                          setAceptandoId(p.id);
-                          return;
-                        }
-                        setPresupuestos((prev) =>
-                          prev.map((b) => (b.id === p.id ? { ...b, estado: nuevoEstado } : b))
-                        );
-                      }}
-                      title="Decisión del paciente"
-                      className={`rounded-full border-0 py-0.5 pl-2 pr-1 text-[10px] font-semibold uppercase tracking-wide outline-none ${estadoPresupuestoColor[p.estado ?? "pendiente"]}`}
-                    >
-                      {presupuestoEstadoOptions.map((estado) => {
-                        // Lo ya autorizado no se "rechaza" ni "vence": solo la parte pendiente. Y "no elegida" se
-                        // marca sola al aceptar la otra alternativa.
-                        const bloqueado =
-                          (estado === "no_elegida" && (p.estado ?? "pendiente") !== "no_elegida") ||
-                          (Boolean(p.aceptacion) && estado !== "aceptado") ||
-                          (p.origen === "servicio" && estado !== "aceptado");
-                        return (
-                          <option key={estado} value={estado} disabled={bloqueado}>
-                            {estadoPresupuestoLabel[estado]}
-                          </option>
-                        );
-                      })}
-                    </select>
-                    {p.aceptacion && p.aceptacion.itemIds.length < p.items.length && (
-                      <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-semibold text-accent">
-                        Aceptación parcial: {p.aceptacion.itemIds.length} de {p.items.length}
-                      </span>
-                    )}
-                    {p.grupoAlternativas && (
-                      <span className="rounded-full bg-ink/10 px-2 py-0.5 text-[10px] font-semibold text-ink/60" title="Es una de las opciones de una comparativa: el paciente elige una.">
-                        Alternativa
-                      </span>
-                    )}
-                    {p.origen === "servicio" && (
-                      <span className="rounded-full bg-success/10 px-2 py-0.5 text-[10px] font-semibold text-success">Servicio realizado</span>
-                    )}
-                    {p.origen !== "servicio" && (
-                      <button
-                        onClick={() => setAceptandoId(aceptandoId === p.id ? null : p.id)}
-                        className="text-[11px] font-semibold text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
-                      >
-                        {p.aceptacion || p.estado === "aceptado" ? "Ver o cambiar lo autorizado" : "Registrar aceptación"}
-                      </button>
-                    )}
-                    {!p.aceptacion && estaVencido(p.fechaVigenciaHasta, p.estado) && (
-                      <span className="flex items-center gap-1.5 rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-semibold text-warning">
-                        Vencido — verifica que los precios sigan vigentes
-                        <button
-                          onClick={() =>
-                            setPresupuestos((prev) =>
-                              prev.map((b) =>
-                                b.id === p.id
-                                  ? { ...b, fechaVigenciaHasta: renovarVigencia(b.vigenciaDias ?? 30) }
-                                  : b
-                              )
-                            )
-                          }
-                          className="underline decoration-warning/50 underline-offset-2 hover:decoration-warning"
-                        >
-                          Renovar vigencia
-                        </button>
-                      </span>
-                    )}
-                    <button
-                      onClick={() => setPrintTarget(p)}
-                      title="Imprimir"
-                      className="flex h-6 w-6 items-center justify-center rounded-full border border-edge/15 text-ink/50 transition-colors hover:border-accent/50 hover:text-accent"
-                    >
-                      <PrinterIcon />
-                    </button>
-                    <button
-                      onClick={() => enviarPresupuestoGuardado(p)}
-                      disabled={enviandoWhatsAppId === p.id}
-                      title="Enviar por WhatsApp"
-                      className="flex h-6 w-6 items-center justify-center rounded-full border border-success/30 text-success/70 transition-colors hover:border-success hover:text-success disabled:opacity-40"
-                    >
-                      <WhatsAppIcon />
-                    </button>
-                  </div>
                   {aceptandoId === p.id && (
                     <AceptacionPropuestaPanel
                       presupuesto={p}
@@ -869,26 +916,6 @@ function PresupuestosTab({
                       }}
                     />
                   )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => {
-                      setEditingBudget(p);
-                      setView("form");
-                    }}
-                    title="Editar"
-                    className="flex h-7 w-7 items-center justify-center rounded-full border border-edge/15 text-ink/50 transition-colors hover:border-accent/50 hover:text-accent"
-                  >
-                    <PencilIcon />
-                  </button>
-                  <button
-                    onClick={() => setPresupuestoAEliminar(p)}
-                    title="Eliminar"
-                    className="flex h-7 w-7 items-center justify-center rounded-full border border-danger/20 text-danger/50 transition-colors hover:border-danger/60 hover:text-danger"
-                  >
-                    <TrashIcon />
-                  </button>
                 </div>
               </div>
             ))}
@@ -1009,6 +1036,54 @@ function PresupuestosTab({
                 className="flex-1 rounded-lg bg-danger py-2.5 text-sm font-semibold text-black transition-opacity hover:opacity-90"
               >
                 Eliminar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {vistaPreviaFolio && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl border border-edge/10 bg-modal-solid">
+            <div className="flex items-center justify-between gap-3 border-b border-edge/10 p-4">
+              <h3 className="text-sm font-semibold text-ink">Vista previa — folio {vistaPreviaFolio.folio}</h3>
+              <button
+                onClick={() => setVistaPreviaFolio(null)}
+                className="rounded-lg border border-edge/15 px-3 py-1.5 text-xs font-semibold text-ink/70 hover:bg-surface"
+              >
+                Cerrar
+              </button>
+            </div>
+            <div className="overflow-y-auto p-4">
+              <PresupuestoTotalImpreso
+                presupuestos={[vistaPreviaFolio]}
+                fechaLarga={fechaLargaHoy()}
+                pacienteNombre={patient.name}
+                pacienteCorreo={patient.email ?? ""}
+                pacienteTelefono={patient.phone}
+                modoVistaPrevia
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-edge/10 p-4">
+              <button
+                onClick={() => {
+                  const p = vistaPreviaFolio;
+                  setVistaPreviaFolio(null);
+                  setPrintTarget(p);
+                }}
+                className="rounded-lg border border-edge/15 px-4 py-2 text-xs font-semibold text-ink/70 transition-colors hover:bg-surface"
+              >
+                Imprimir
+              </button>
+              <button
+                onClick={() => {
+                  const p = vistaPreviaFolio;
+                  setVistaPreviaFolio(null);
+                  enviarPresupuestoGuardado(p);
+                }}
+                className="rounded-lg border border-success/40 px-4 py-2 text-xs font-semibold text-success transition-colors hover:bg-success/10"
+              >
+                Enviar por WhatsApp
               </button>
             </div>
           </div>
@@ -1908,6 +1983,7 @@ export default function Expediente({
               prefillPresupuesto={prefillPresupuesto}
               onConsumirPrefillPresupuesto={() => setPrefillPresupuesto(null)}
               onCargarPrefill={(items) => setPrefillPresupuesto(items)}
+              onVerRecibos={() => cambiarTab("Pagos")}
             />
           )}
           {activeTab === "Datos del Paciente" && (

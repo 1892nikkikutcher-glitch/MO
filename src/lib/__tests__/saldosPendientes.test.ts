@@ -65,7 +65,13 @@ describe("calcularSaldoPendiente", () => {
     expect(resultado.saldo).toBe(500);
   });
 
-  it.each(["cancelado", "referido", "pendiente", "solo_financiero"] as const)(
+  it("'solo_financiero' (sin cambio clínico) reabre el saldo del cargo salvo que el motivo sea una bonificación", () => {
+    const item = { lineaPagoId: "linea-A", tratamientoId: "trat-A", folio: "F-1", label: "A", montoDevuelto: 500, efectoTratamiento: "solo_financiero" as const };
+    expect(calcularSaldoPendiente([presupuesto], [pago], [devolucion({ motivo: "otro", itemsAfectados: [item] })]).saldo).toBe(500);
+    expect(calcularSaldoPendiente([presupuesto], [pago], [devolucion({ motivo: "cortesia_bonificacion", itemsAfectados: [item] })]).saldo).toBe(0);
+  });
+
+  it.each(["cancelado", "referido", "pendiente"] as const)(
     "'%s' nunca agrega saldo pendiente",
     (efecto) => {
       const resultado = calcularSaldoPendiente(

@@ -250,6 +250,52 @@ describe("devolución registrada SIN desglosar (el registro que de verdad guarda
   });
 });
 
+describe("regresión folio #6388: cotización $637.72, autorizado $437.72, anticipo $80 y devolución de $10.25 sin cambio clínico", () => {
+  const cotizacion = presupuesto("f6388", [renglon("a", 437.72), renglon("b", 200)]);
+  // Aceptación parcial: solo el procedimiento de $437.72, con cobro al realizar; se termina y se le aplica el anticipo de $80.
+  const ps = marcarAvance(aceptarPropuesta([cotizacion], "f6388", { itemIds: ["a"], modalidad: "al_realizar", fechaISO: "2026-12-02" }), ["a"], "terminado", "2026-12-03");
+  const pagos = [abono("pg6388", "03/12/2026", [{ tratamientoId: "a", monto: 80 }])];
+  const devolucion = (motivo: DevolucionPago["motivo"]): DevolucionPago => ({
+    id: "dev-6388",
+    patientId: "pac",
+    pagoOrigenId: "pg6388",
+    tipo: "parcial",
+    monto: 10.25,
+    moneda: "MXN",
+    metodo: "efectivo",
+    motivo,
+    efectoTratamiento: "solo_financiero",
+    montoNoAsignadoTratamientos: 10.25,
+    registradoPorUid: "uid",
+    estado: "completada",
+    creadoEn: "2026-12-05T10:00:00.000Z",
+    completadoEn: "2026-12-05T10:00:00.000Z",
+  });
+
+  it("antes de la devolución: autorizado $437.72, saldo $357.72", () => {
+    const r = resumenDeFolio(calcularCuenta(ps, pagos).renglones, "f6388");
+    expect(r).toEqual({ cotizado: 637.72, autorizado: 437.72, cargosGenerados: 437.72, pagadoNeto: 80, devoluciones: 0, saldoPorCobrar: 357.72, autorizadoFuturo: 0 });
+  });
+
+  it.each(["error_cobro", "pago_duplicado", "otro", "cambio_plan_tratamiento", "paciente_decide_no_continuar", "procedimiento_no_realizado"] as const)(
+    "sin cambio clínico y motivo %s: el cargo sigue vigente, pago neto $69.75 y saldo $367.97",
+    (motivo) => {
+      const dev = [devolucion(motivo)];
+      const { renglones, resumen } = calcularCuenta(ps, pagos, dev);
+      expect(renglones[0]).toMatchObject({ cargo: 437.72, pagado: 69.75, porCobrar: 367.97 });
+      expect(resumen).toMatchObject({ cargos: 437.72, pagadoACargos: 69.75, porCobrar: 367.97 });
+      expect(renglonesCobrables(ps, pagos, dev)[0]).toMatchObject({ pendiente: 367.97 });
+      expect(calcularSaldoPendiente(ps, pagos, dev).saldo).toBe(367.97);
+      expect(resumenDeFolio(calcularCuenta(ps, pagos, dev).renglones, "f6388")).toMatchObject({ pagadoNeto: 69.75, devoluciones: 10.25, saldoPorCobrar: 367.97 });
+    }
+  );
+
+  it("solo una bonificación explícita baja el cargo: queda registrada aparte y el saldo no sube", () => {
+    const { renglones } = calcularCuenta(ps, pagos, [devolucion("cortesia_bonificacion")]);
+    expect(renglones[0]).toMatchObject({ cargo: 427.47, pagado: 69.75, porCobrar: 357.72 });
+  });
+});
+
 describe("un abono repartido entre varios folios: cada folio refleja la parte que se le asignó", () => {
   const ps = marcarAvance(
     aceptar(aceptar([presupuesto("f1", [renglon("a", 390)]), presupuesto("f2", [renglon("b", 200)])], "f1", "al_realizar"), "f2", "al_realizar"),
@@ -323,17 +369,17 @@ describe("resumen del folio: Cotizado, Autorizado, Cargos generados, Pagado neto
   const resumen = (ps: SavedBudget[], pagos: Pago[] = [], devs: DevolucionPago[] = []) => resumenDeFolio(calcularCuenta(ps, pagos, devs).renglones, "f1");
 
   it("cotización pendiente: nada autorizado ni por cobrar", () => {
-    expect(resumen(base)).toEqual({ cotizado: 390, autorizado: 0, cargosGenerados: 0, pagadoNeto: 0, saldoPorCobrar: 0 });
+    expect(resumen(base)).toEqual({ cotizado: 390, autorizado: 0, cargosGenerados: 0, pagadoNeto: 0, devoluciones: 0, saldoPorCobrar: 0, autorizadoFuturo: 0 });
   });
 
   it("aceptada con cobro al realizar y aún por iniciar: autorizado $390, saldo por cobrar $0", () => {
-    expect(resumen(aceptar(base, "f1", "al_realizar"))).toEqual({ cotizado: 390, autorizado: 390, cargosGenerados: 0, pagadoNeto: 0, saldoPorCobrar: 0 });
+    expect(resumen(aceptar(base, "f1", "al_realizar"))).toEqual({ cotizado: 390, autorizado: 390, cargosGenerados: 0, pagadoNeto: 0, devoluciones: 0, saldoPorCobrar: 0, autorizadoFuturo: 390 });
   });
 
   it("terminado con abono de $150: cargos $390, pagado $150, saldo $240; con la devolución de $50.25 el saldo es $290.25", () => {
     const ps = marcarAvance(aceptar(base, "f1", "al_realizar"), ["a"], "terminado", "2026-12-03");
     const pagos = [abono("pg1", "04/12/2026", [{ tratamientoId: "a", monto: 150 }])];
-    expect(resumen(ps, pagos)).toEqual({ cotizado: 390, autorizado: 390, cargosGenerados: 390, pagadoNeto: 150, saldoPorCobrar: 240 });
+    expect(resumen(ps, pagos)).toEqual({ cotizado: 390, autorizado: 390, cargosGenerados: 390, pagadoNeto: 150, devoluciones: 0, saldoPorCobrar: 240, autorizadoFuturo: 0 });
     const devs: DevolucionPago[] = [
       {
         id: "d", patientId: "pac", pagoOrigenId: "pg1", tipo: "parcial", monto: 50.25, moneda: "MXN", metodo: "efectivo", motivo: "error_cobro",
@@ -341,7 +387,7 @@ describe("resumen del folio: Cotizado, Autorizado, Cargos generados, Pagado neto
         creadoEn: "2026-12-05T10:00:00.000Z", completadoEn: "2026-12-05T10:00:00.000Z",
       },
     ];
-    expect(resumen(ps, pagos, devs)).toEqual({ cotizado: 390, autorizado: 390, cargosGenerados: 390, pagadoNeto: 99.75, saldoPorCobrar: 290.25 });
+    expect(resumen(ps, pagos, devs)).toEqual({ cotizado: 390, autorizado: 390, cargosGenerados: 390, pagadoNeto: 99.75, devoluciones: 50.25, saldoPorCobrar: 290.25, autorizadoFuturo: 0 });
   });
 });
 

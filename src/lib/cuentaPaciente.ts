@@ -46,6 +46,8 @@ export type RenglonCuenta = {
   cargo: number;
   /** Pagado a este renglón (neto de devoluciones). */
   pagado: number;
+  /** Dinero devuelto que se aplicó a este renglón. */
+  devuelto: number;
   /** Cargo que todavía no se ha pagado. */
   porCobrar: number;
   /** Pagado de más o por adelantado: dinero recibido que ya espera su aplicación. */
@@ -119,11 +121,12 @@ export type ResolucionDevolucion = {
 };
 
 function claseDeAplicacion(efecto: EfectoTratamiento | null | undefined, motivo: DevolucionPago["motivo"]): ClaseAplicacionDevolucion {
-  // Dinero devuelto por haberlo cobrado mal (error de cobro, pago duplicado): el cargo sigue vigente y por eso el pago
-  // aplicado baja y el saldo se reabre, igual que cuando el tratamiento continúa. Solo la bonificación o un
-  // tratamiento cancelado/referido reducen el cargo mismo.
-  const cobroIndebido = motivo === "error_cobro" || motivo === "pago_duplicado";
-  return efecto === "continua" || (efecto === "solo_financiero" && cobroIndebido) ? "reabre_saldo" : "ajuste_cargo";
+  // «Sin cambio clínico» o «el tratamiento continúa»: el cargo sigue vigente, así que lo pagado baja y el saldo se reabre
+  // (con cualquier motivo: error de cobro, pago duplicado, el paciente pidió el dinero…). Solo una BONIFICACIÓN (el
+  // consultorio condona parte del cargo) o un tratamiento cancelado/referido/pendiente reducen el cargo mismo.
+  if (efecto === "continua") return "reabre_saldo";
+  if (efecto === "solo_financiero") return motivo === "cortesia_bonificacion" ? "ajuste_cargo" : "reabre_saldo";
+  return "ajuste_cargo";
 }
 
 /** Decide, para cada devolución completada, a qué concepto (renglón) del pago original se aplicó. Se usa el desglose
@@ -294,6 +297,7 @@ export function calcularRenglones(presupuestos: SavedBudget[], pagos: Pago[], de
         modalidad,
         cargo,
         pagado,
+        devuelto: redondearDinero(devueltoOtro + devueltoContinua),
         porCobrar,
         aFavor,
         aceptadoSinCargo: activo && !hayCargo ? item.price : 0,
@@ -354,8 +358,12 @@ export type ResumenFolio = {
   cargosGenerados: number;
   /** Lo pagado a los renglones del folio, neto de devoluciones. */
   pagadoNeto: number;
-  /** Solo los cargos que ya corresponde cobrar y aún no se pagan. */
+  /** Dinero devuelto aplicado a los renglones del folio. */
+  devoluciones: number;
+  /** "Por cobrar hoy": solo los cargos que ya corresponde cobrar y aún no se pagan. */
   saldoPorCobrar: number;
+  /** Autorizado que todavía no es cargo (se cobrará al terminar el procedimiento), menos lo ya recibido por adelantado. */
+  autorizadoFuturo: number;
 };
 
 export function resumenDeFolio(renglones: RenglonCuenta[], presupuestoId: string): ResumenFolio {
@@ -366,7 +374,9 @@ export function resumenDeFolio(renglones: RenglonCuenta[], presupuestoId: string
     autorizado: suma((r) => (r.decision === "aceptado" && r.avance !== "cancelado" ? r.price : 0)),
     cargosGenerados: suma((r) => r.cargo),
     pagadoNeto: suma((r) => Math.max(0, r.pagado)),
+    devoluciones: suma((r) => r.devuelto),
     saldoPorCobrar: suma((r) => r.porCobrar),
+    autorizadoFuturo: suma((r) => (r.aceptadoSinCargo > 0 ? Math.max(0, r.aceptadoSinCargo - Math.max(0, r.pagado)) : 0)),
   };
 }
 
