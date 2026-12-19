@@ -6,7 +6,7 @@
     "dev": "next dev --turbopack",
     "emuladores": "node scripts/emuladores.mjs",
     "dev:emulador": "node scripts/dev-emulador.mjs",
-    "build": "next build",
+    "build": "next build && node scripts/generar-sw.mjs",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

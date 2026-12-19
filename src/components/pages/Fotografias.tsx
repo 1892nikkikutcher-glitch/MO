@@ -5,6 +5,7 @@ import ConfirmarEliminar from "@/components/ConfirmarEliminar";
 import { usePatientData } from "@/context/PatientDataContext";
 import { fotosVacias, type FotoPaciente } from "@/lib/patientData";
 import { subirFotoPaciente } from "@/lib/fotosPaciente";
+import { MOTIVO_REQUIERE_CONEXION, useEnLinea } from "@/lib/useEnLinea";
 import {
   conVista,
   esVistaIntraoral,
@@ -93,6 +94,7 @@ function SingleUploadCard({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [subiendo, setSubiendo] = useState(false);
+  const enLinea = useEnLinea();
   const [error, setError] = useState("");
   const [confirmarEliminar, setConfirmarEliminar] = useState(false);
 
@@ -128,7 +130,8 @@ function SingleUploadCard({
           <div className="flex flex-wrap gap-2">
             <button
               onClick={() => inputRef.current?.click()}
-              disabled={subiendo}
+              disabled={subiendo || !enLinea}
+              title={enLinea ? undefined : MOTIVO_REQUIERE_CONEXION}
               className="flex items-center gap-2 rounded-lg border border-accent/40 px-3 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/10 disabled:opacity-50"
             >
               <UploadIcon />
@@ -199,6 +202,7 @@ function GalleryUploadCard({
   const inputRef = useRef<HTMLInputElement>(null);
   const [fotoAEliminar, setFotoAEliminar] = useState<FotoPaciente | null>(null);
   const [subiendo, setSubiendo] = useState(false);
+  const enLinea = useEnLinea();
   const [error, setError] = useState("");
 
   return (
@@ -209,7 +213,8 @@ function GalleryUploadCard({
         </div>
         <button
           onClick={() => inputRef.current?.click()}
-          disabled={subiendo}
+          disabled={subiendo || !enLinea}
+          title={enLinea ? undefined : MOTIVO_REQUIERE_CONEXION}
           className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-accent/40 px-3 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/10 disabled:opacity-50"
         >
           <UploadIcon />
@@ -462,6 +467,7 @@ function FotosConDetallesCard({
   const [editando, setEditando] = useState<FotoPaciente | null>(null);
   const [fotoAEliminar, setFotoAEliminar] = useState<FotoPaciente | null>(null);
   const [subiendo, setSubiendo] = useState(false);
+  const enLinea = useEnLinea();
   const [error, setError] = useState("");
 
   const subir = async (files: File[], detalles: { tipo?: string; nota?: string }) => {
@@ -491,7 +497,8 @@ function FotosConDetallesCard({
         </div>
         <button
           onClick={() => inputRef.current?.click()}
-          disabled={subiendo}
+          disabled={subiendo || !enLinea}
+          title={enLinea ? undefined : MOTIVO_REQUIERE_CONEXION}
           className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-accent/40 px-3 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/10 disabled:opacity-50"
         >
           <UploadIcon />
@@ -627,6 +634,7 @@ function IntraoralesCard({
   onRemove: (foto: FotoPaciente) => void;
 }) {
   const [subiendoVista, setSubiendoVista] = useState<VistaIntraoral | null>(null);
+  const enLinea = useEnLinea();
   const [error, setError] = useState("");
   const [fotoAEliminar, setFotoAEliminar] = useState<FotoPaciente | null>(null);
   const [anterioresAbiertas, setAnterioresAbiertas] = useState<Partial<Record<VistaIntraoral, boolean>>>({});
@@ -657,7 +665,7 @@ function IntraoralesCard({
       accept="image/*"
       multiple={vista === "acercamiento"}
       className="sr-only"
-      disabled={subiendoVista !== null}
+      disabled={subiendoVista !== null || !enLinea}
       onChange={(e) => {
         // Copia a un arreglo antes de limpiar el input (la FileList es la misma en vivo).
         const files = e.target.files ? Array.from(e.target.files) : [];
@@ -720,7 +728,7 @@ function IntraoralesCard({
                 <div className="flex flex-wrap gap-2">
                   <label
                     className={`flex cursor-pointer items-center gap-2 rounded-lg border border-accent/40 px-3 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/10 ${
-                      subiendoVista !== null ? "pointer-events-none opacity-50" : ""
+                      subiendoVista !== null || !enLinea ? "pointer-events-none opacity-50" : ""
                     }`}
                   >
                     <UploadIcon />

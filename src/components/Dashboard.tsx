@@ -497,7 +497,7 @@ function IndicadorSinConexion() {
     >
       {online
         ? "Conexión restablecida — sincronizando cambios pendientes…"
-        : "Sin conexión — puedes seguir usando MO con normalidad; tus cambios se guardan en este dispositivo y se sincronizan solos al volver la señal."}
+        : "Sin conexión — puedes consultar lo que ya cargaste y registrar pagos, citas y notas: se guardan en este dispositivo y se sincronizan solos al volver la señal. Devoluciones, fotos, firmas y MO Conecta necesitan conexión."}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Cormorant_Garamond } from "next/font/google";
 import { ThemeProvider } from "@/context/ThemeContext";
+import RegistroServiceWorker from "@/components/RegistroServiceWorker";
 
 // Letra con serifa para los títulos y las cifras grandes del modo oscuro "premium" (ver globals.css).
 const serifa = Cormorant_Garamond({
@@ -19,6 +20,14 @@ export const metadata: Metadata = {
   // Verificación de propiedad de Google AdSense. Solo identifica la cuenta: NO carga anuncios ni ningún script, así que
   // dentro de la app (datos de pacientes) no aparece nada de publicidad.
   other: { "google-adsense-account": "ca-pub-8931412003486254" },
+  // Íconos de la app instalable (ver src/app/manifest.ts y public/icons).
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: "/icons/apple-touch-icon.png",
+  },
 };
 
 // Sin esto, los navegadores móviles asumen un viewport de escritorio
@@ -29,6 +38,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  // Color de la barra del sistema cuando MO está instalada (el fondo oscuro de la app).
+  themeColor: "#101820",
 };
 
 // Aplica el tema (data-theme en <html>) ANTES de que React hidrate, para
@@ -62,6 +73,7 @@ export default function RootLayout({
       </head>
       <body>
         <ThemeProvider>{children}</ThemeProvider>
+        <RegistroServiceWorker />
       </body>
     </html>
   );

@@ -41,3 +41,6 @@ serviceAccountKey.json
 firebase-debug.log
 firestore-debug.log
 ui-debug.log
+
+# service worker del modo sin conexión: lo genera scripts/generar-sw.mjs después de `next build`
+/public/sw.js

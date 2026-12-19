@@ -18,6 +18,7 @@ import { generarComprobanteDevolucionPdf } from "@/lib/generarComprobanteDevoluc
 import { abrirVentanaPreviaWhatsapp, enviarPdfPorWhatsapp } from "@/lib/enviarPdfWhatsapp";
 import AbrirWhatsAppPrompt from "@/components/AbrirWhatsAppPrompt";
 import { manejarCambioNombre, slugify } from "@/lib/textoNombre";
+import { MOTIVO_REQUIERE_CONEXION, useEnLinea } from "@/lib/useEnLinea";
 import {
   formatCurrency,
   motivoDevolucionOptions,
@@ -113,6 +114,7 @@ export default function RegistrarDevolucionDialog({
   const [referenciaTransferencia, setReferenciaTransferencia] = useState("");
   const [devolucionId] = useState(() => `dev${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   const [guardando, setGuardando] = useState(false);
+  const enLinea = useEnLinea();
   const [errorGuardar, setErrorGuardar] = useState("");
   const [devolucionCompletada, setDevolucionCompletada] = useState<DevolucionPago | null>(null);
   const [saldoSincronizado, setSaldoSincronizado] = useState(true);
@@ -690,12 +692,19 @@ export default function RegistrarDevolucionDialog({
               </button>
               <button
                 onClick={handleConfirmar}
-                disabled={!validacion?.valido || guardando}
+                disabled={!validacion?.valido || guardando || !enLinea}
+                title={enLinea ? undefined : MOTIVO_REQUIERE_CONEXION}
                 className="flex-1 rounded-lg border border-danger/60 bg-danger/20 py-2.5 text-sm font-semibold text-danger transition-opacity hover:bg-danger/30 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {guardando ? "Completando…" : "Completar devolución"}
               </button>
             </div>
+            {!enLinea && (
+              <p role="status" className="mt-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-ink/80">
+                Sin conexión: la devolución se confirma en el servidor para que el saldo y el corte de caja queden bien. Espera
+                a que regrese la señal y no entregues el dinero hasta que aparezca como completada.
+              </p>
+            )}
           </div>
         )}
 

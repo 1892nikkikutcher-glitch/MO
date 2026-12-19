@@ -7,6 +7,16 @@ const nextConfig = {
   async headers() {
     return [
       {
+        // El service worker del modo sin conexión: el navegador debe revisar si hay uno nuevo cada vez, nunca
+        // usar una copia vieja del propio sw.js (si no, una corrección tardaría días en llegar).
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          { key: "Service-Worker-Allowed", value: "/" },
+        ],
+      },
+      {
         // La página de invitación de MO Conecta lleva el token en la URL —
         // sin Referrer-Policy, reenviarlo a un recurso externo (o incluso a
         // otra página de MO) filtraría el token completo en el header

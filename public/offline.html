@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>MO · Sin conexión</title>
+    <style>
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: #101820;
+        color: #f4f6f8;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        line-height: 1.5;
+      }
+      main { max-width: 26rem; text-align: center; }
+      .sello {
+        width: 5rem; height: 5rem; margin: 0 auto 1.25rem;
+        border: 2px solid #d6bb83; border-radius: 50%;
+        display: flex; align-items: center; justify-content: center;
+        font: 700 1.6rem Georgia, serif;
+        background: linear-gradient(90deg, #ff5757, #d946ef, #3b82f6);
+        -webkit-background-clip: text; background-clip: text; color: transparent;
+      }
+      h1 { margin: 0 0 .5rem; font-size: 1.25rem; }
+      p { margin: 0 0 1rem; color: rgba(244, 246, 248, .72); font-size: .95rem; }
+      button {
+        min-height: 44px; padding: 0 1.5rem; border: 0; border-radius: .75rem;
+        background: #fbbf24; color: #101820; font-weight: 700; font-size: 1rem; cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="sello" aria-hidden="true">MO</div>
+      <h1>No se pudo abrir esta página sin conexión</h1>
+      <p>
+        MO guarda lo necesario para abrir sin internet solo después de haberla abierto una vez con conexión
+        en este dispositivo. Si ya lo hiciste, vuelve a la pantalla principal.
+      </p>
+      <p>Tus cambios pendientes no se pierden: se envían solos cuando regrese la señal.</p>
+      <button type="button" onclick="location.href='/'">Ir a la pantalla principal</button>
+    </main>
+  </body>
+</html>

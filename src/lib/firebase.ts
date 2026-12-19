@@ -76,8 +76,16 @@ function crearFirestore() {
   if (usarEmuladores) {
     // Sin caché persistente: el IndexedDB del navegador sobreviviría a los
     // reinicios del emulador y mostraría datos de una sesión anterior.
+    // Excepción SOLO para pruebas del modo sin conexión: con
+    // NEXT_PUBLIC_CACHE_PERSISTENTE_EMULADOR=1 se usa la misma caché
+    // persistente que en producción (hay que borrar el perfil del navegador
+    // de prueba si se reinicia el emulador).
+    const cachePersistente = process.env.NEXT_PUBLIC_CACHE_PERSISTENTE_EMULADOR === "1";
     try {
-      const emulado = initializeFirestore(app, { ignoreUndefinedProperties: true });
+      const emulado = initializeFirestore(app, {
+        ...(cachePersistente ? { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) } : {}),
+        ignoreUndefinedProperties: true,
+      });
       connectFirestoreEmulator(emulado, "127.0.0.1", 8080);
       return emulado;
     } catch {

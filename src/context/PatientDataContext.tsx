@@ -27,6 +27,12 @@ import {
 } from "@/lib/cashback";
 import { aIncrementos, calcularDeltasFinanzas } from "@/lib/finanzasIncrementos";
 import {
+  ESPERA_ANTES_DE_USAR_RECORDADA_MS,
+  guardarMembresiasRecordadas,
+  lecturaDeMembresiasEsIncierta,
+  leerMembresiasRecordadas,
+} from "@/lib/membresiaRecordada";
+import {
   arrayUnion,
   collection,
   deleteDoc,
@@ -553,14 +559,74 @@ function useClinicResolution(authUid: string, authEmail: string) {
   const [misPermisos, setMisPermisos] = useState<MisPermisos>(PERMISOS_POR_DEFECTO);
   const [pendingInvite, setPendingInvite] = useState<ClinicInvite | null>(null);
   const [resolved, setResolved] = useState(false);
+  /** Sin conexión y sin nada recordado en este dispositivo: no se puede saber a qué clínica pertenece la sesión. */
+  const [esperandoConexion, setEsperandoConexion] = useState(false);
+  /** Se abrió con la membresía recordada (no confirmada por el servidor todavía): se revalida al volver la señal. */
+  const [provisional, setProvisional] = useState(false);
+  const [reintento, setReintento] = useState(0);
   const [membresiasDisponibles, setMembresiasDisponibles] = useState<MembresiaConClinica[]>([]);
 
   useEffect(() => {
     let cancelled = false;
-    setResolved(false);
+    let terminado = false;
+    // En un reintento (volvió la señal) NO se vuelve a mostrar "Cargando tu clínica…": eso desmontaría la pantalla
+    // en la que la persona está trabajando.
+    if (reintento === 0) setResolved(false);
+
+    const almacen = typeof localStorage === "undefined" ? null : localStorage;
+    const recordadas = leerMembresiasRecordadas(almacen, authUid);
+
+    /** Deja la sesión apuntando a la clínica que corresponda según la lista dada (la confirmada por el servidor, o
+     * la recordada cuando no hay forma de confirmarla). */
+    const aplicarMembresias = (lista: MembresiaConClinica[], invite: ClinicInvite | null) => {
+      setMembresiasDisponibles(lista);
+      setPendingInvite(invite);
+
+      if (lista.length === 1) {
+        const campos = camposDeMembresia(lista[0]);
+        setClinicUid(campos.clinicUid);
+        setRol(campos.rol);
+        setMisRecursosVisibles(campos.misRecursosVisibles);
+        setMisPermisos(campos.misPermisos);
+        guardarClinicaRecordada(authUid, campos.clinicUid);
+      } else if (lista.length > 1) {
+        const recordada = leerClinicaRecordada(authUid);
+        const encontrada = recordada ? lista.find((m) => m.clinicId === recordada) : undefined;
+        if (encontrada) {
+          const campos = camposDeMembresia(encontrada);
+          setClinicUid(campos.clinicUid);
+          setRol(campos.rol);
+          setMisRecursosVisibles(campos.misRecursosVisibles);
+          setMisPermisos(campos.misPermisos);
+        }
+        // Si no hay ninguna recordada válida, clinicUid se queda null —
+        // necesitaSeleccion (derivado, abajo) muestra el picker.
+      }
+      // lista.length === 0 (solo posible con invitePendiente
+      // activo): clinicUid se queda null, InvitePrompt decide.
+    };
+
+    const abrirConLoRecordado = () => {
+      aplicarMembresias(recordadas, null);
+      setProvisional(true);
+      setEsperandoConexion(false);
+      setResolved(true);
+    };
+
+    // Si la lectura real tarda (señal mala o sin internet) y hay una membresía recordada, MO abre con ella en vez de
+    // dejar la pantalla en "Cargando…"; la lectura real sigue en curso y, cuando llega, la reemplaza.
+    const temporizador =
+      reintento === 0 && recordadas.length > 0
+        ? setTimeout(() => {
+            if (!cancelled && !terminado) abrirConLoRecordado();
+          }, ESPERA_ANTES_DE_USAR_RECORDADA_MS)
+        : undefined;
 
     (async () => {
       let membresias: ClinicMember[] = [];
+      let huboError = false;
+      let vacia = true;
+      let desdeCache = false;
       try {
         const q = query(
           collection(db, "clinicMembers"),
@@ -569,8 +635,22 @@ function useClinicResolution(authUid: string, authEmail: string) {
         );
         const snap = await getDocs(q);
         membresias = snap.docs.map((d) => d.data() as ClinicMember);
+        vacia = snap.empty;
+        desdeCache = snap.metadata.fromCache;
       } catch (err) {
+        huboError = true;
         console.error("No se pudieron leer las membresías de clínica", err);
+      }
+
+      // Una lectura vacía desde la caché (o con error) NO significa que la persona no tenga clínica: seguir adelante
+      // crearía una clínica nueva y vacía (y, sin red, dejaría esa creación en cola para cuando regrese la señal).
+      if (lecturaDeMembresiasEsIncierta({ huboError, vacia, desdeCache })) {
+        terminado = true;
+        if (temporizador) clearTimeout(temporizador);
+        if (cancelled) return;
+        if (recordadas.length > 0) abrirConLoRecordado();
+        else if (reintento === 0) setEsperandoConexion(true);
+        return;
       }
 
       let invitePendiente: ClinicInvite | null = null;
@@ -611,41 +691,33 @@ function useClinicResolution(authUid: string, authEmail: string) {
         })
       );
 
+      terminado = true;
+      if (temporizador) clearTimeout(temporizador);
       if (cancelled) return;
 
-      setMembresiasDisponibles(membresiasConNombre);
-      setPendingInvite(invitePendiente);
-
-      if (membresiasConNombre.length === 1) {
-        const campos = camposDeMembresia(membresiasConNombre[0]);
-        setClinicUid(campos.clinicUid);
-        setRol(campos.rol);
-        setMisRecursosVisibles(campos.misRecursosVisibles);
-        setMisPermisos(campos.misPermisos);
-        guardarClinicaRecordada(authUid, campos.clinicUid);
-      } else if (membresiasConNombre.length > 1) {
-        const recordada = leerClinicaRecordada(authUid);
-        const encontrada = recordada ? membresiasConNombre.find((m) => m.clinicId === recordada) : undefined;
-        if (encontrada) {
-          const campos = camposDeMembresia(encontrada);
-          setClinicUid(campos.clinicUid);
-          setRol(campos.rol);
-          setMisRecursosVisibles(campos.misRecursosVisibles);
-          setMisPermisos(campos.misPermisos);
-        }
-        // Si no hay ninguna recordada válida, clinicUid se queda null —
-        // necesitaSeleccion (derivado, abajo) muestra el picker.
-      }
-      // membresiasConNombre.length === 0 (solo posible con invitePendiente
-      // activo): clinicUid se queda null, InvitePrompt decide.
-
+      // Lo confirmado por el servidor queda como respaldo para abrir sin conexión la próxima vez.
+      guardarMembresiasRecordadas(almacen, authUid, membresiasConNombre);
+      aplicarMembresias(membresiasConNombre, invitePendiente);
+      setProvisional(false);
+      setEsperandoConexion(false);
       setResolved(true);
     })();
 
     return () => {
       cancelled = true;
+      if (temporizador) clearTimeout(temporizador);
     };
-  }, [authUid, authEmail]);
+  }, [authUid, authEmail, reintento]);
+
+  // Al volver la señal, si MO abrió con lo recordado (o seguía esperando), se vuelve a resolver contra el servidor.
+  useEffect(() => {
+    if (!esperandoConexion && !provisional) return;
+    const alConectar = () => setReintento((n) => n + 1);
+    window.addEventListener("online", alConectar);
+    return () => window.removeEventListener("online", alConectar);
+  }, [esperandoConexion, provisional]);
+
+  const reintentarResolucion = () => setReintento((n) => n + 1);
 
   // Derivado, no estado propio, para que nunca pueda desincronizarse de
   // clinicUid/membresiasDisponibles: solo pide elegir cuando de verdad hay
@@ -777,6 +849,8 @@ function useClinicResolution(authUid: string, authEmail: string) {
     misRecursosVisibles,
     misPermisos,
     resolved,
+    esperandoConexion,
+    reintentarResolucion,
     pendingInvite,
     aceptarInvite,
     rechazarInvite,
@@ -1269,6 +1343,8 @@ export function PatientDataProvider({
     misRecursosVisibles,
     misPermisos,
     resolved,
+    esperandoConexion,
+    reintentarResolucion,
     pendingInvite,
     aceptarInvite,
     rechazarInvite,
@@ -3811,6 +3887,25 @@ export function PatientDataProvider({
   };
 
   if (!resolved) {
+    if (esperandoConexion) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-app px-6 text-ink">
+          <div role="status" className="max-w-sm space-y-3 text-center">
+            <h1 className="text-lg font-semibold">Sin conexión</h1>
+            <p className="text-sm text-ink/70">
+              MO necesita internet para abrir tu clínica por primera vez en este dispositivo. En cuanto regrese la señal se abrirá sola.
+            </p>
+            <button
+              type="button"
+              onClick={reintentarResolucion}
+              className="min-h-[44px] rounded-lg border border-accent/60 bg-accent/10 px-5 text-sm font-semibold text-accent transition-colors hover:bg-accent/20"
+            >
+              Reintentar
+            </button>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="flex min-h-screen items-center justify-center bg-app text-ink/40">
         Cargando tu clínica…
