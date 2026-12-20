@@ -27,6 +27,7 @@ import { identidadDoctorDe, unidadCobroLabel, unidadCobroOptions, type BudgetDat
 import { cantidadDeCobro } from "@/lib/cuentaPaciente";
 import { medicoPredeterminadoParaPago } from "@/lib/medicoDelPago";
 import { toISODate } from "@/lib/agendaHelpers";
+import { generarFolioPresupuesto } from "@/lib/foliosEntreDispositivos";
 import { esCortesia, validarDescuentoPct, validarRenglonesPresupuesto } from "@/lib/presupuestoRenglones";
 
 const VIGENCIA_DIAS_DEFECTO = 30;
@@ -41,10 +42,6 @@ const unidadPideCantidad = (u?: UnidadCobro) => u === "arcada" || u === "superfi
 
 function formatCurrency(value: number) {
   return `$${value.toLocaleString("es-MX")}`;
-}
-
-function generateFolio() {
-  return String(Math.floor(1000 + Math.random() * 9000));
 }
 
 function todayFormatted() {
@@ -99,7 +96,7 @@ export default function NuevoPresupuesto({
   onSave: (budget: BudgetData) => void;
 }) {
   const patientName = patient.name;
-  const { recursos, citas, procedimientos, setProcedimientos, perfilDoctor, clinicInfo, irAPagina, setCambiosSinGuardar, registrarGuardadoParaSalir, miRol } =
+  const { recursos, citas, procedimientos, setProcedimientos, perfilDoctor, clinicInfo, irAPagina, setCambiosSinGuardar, registrarGuardadoParaSalir, miRol, presupuestosLog, presupuestosCreadosDetalle } =
     usePatientData();
   const medicos = recursos.filter((r) => r.tipo === "medico");
   const procedimientosActivos = procedimientos.filter(esProcedimientoActivo);
@@ -108,7 +105,17 @@ export default function NuevoPresupuesto({
   const [waUrlPendiente, setWaUrlPendiente] = useState<string | null>(null);
 
   const isEditing = Boolean(initialBudget);
-  const [folio] = useState(() => initialBudget?.folio ?? generateFolio());
+  // Un folio que la clínica aún no haya usado (ver `foliosEntreDispositivos.ts`): al azar a secas se repetía con facilidad.
+  const [folio] = useState(
+    () =>
+      initialBudget?.folio ??
+      generarFolioPresupuesto(
+        new Set([
+          ...presupuestosLog.map((l) => l.folio),
+          ...Object.values(presupuestosCreadosDetalle.porPresupuesto ?? {}).map((e) => e.folio),
+        ])
+      )
+  );
   const [fecha] = useState(() => initialBudget?.fecha ?? todayFormatted());
   // Con varios médicos en la clínica el de partida es el del paciente (responsable, cita de hoy o última cita), no el
   // primero de la lista: el médico del presupuesto define a quién se le atribuye el trabajo.

@@ -6,7 +6,7 @@
  * saldo pendiente (pagado === presupuestado) se quitan del mapa para que el
  * reporte solo muestre a quien realmente debe algo. */
 
-import { redondearDinero } from "./dinero";
+import { montosIguales, redondearDinero } from "./dinero";
 import { calcularCuenta, propuestasAntiguasSinDecision } from "./cuentaPaciente";
 import type { DevolucionPago, Pago, SavedBudget } from "./patientData";
 
@@ -103,4 +103,24 @@ export function calcularSaldosGlobales(entradas: EntradaRecalculo[], ahoraISO: s
     sinLigar: sinLigar.sort((a, b) => b.monto - a.monto),
     revision: revision.sort((a, b) => b.monto - a.monto),
   };
+}
+
+/**
+ * ¿El saldo guardado de un paciente en `config/saldosPendientes` ya no coincide
+ * con lo que dicen sus presupuestos, pagos y devoluciones reales?
+ *
+ * Pasa cuando dos dispositivos cobran al mismo paciente casi a la vez, o uno
+ * trabajó sin internet: cada uno calcula el saldo con lo que tenía en memoria
+ * y el último en guardar deja la cifra de quien no alcanzó a ver el cobro del
+ * otro. Quien ya tiene los tres listados completos del paciente lo detecta
+ * comparando; si difiere, se vuelve a calcular y se corrige (el cálculo es
+ * determinista, así que todos los dispositivos terminan en la misma cifra).
+ */
+export function saldoGuardadoDifiere(
+  guardado: Pick<SaldoPendienteEntry, "totalPresupuestado" | "totalPagado"> | undefined,
+  calculado: { totalPresupuestado: number; totalPagado: number; saldo: number }
+): boolean {
+  if (calculado.saldo <= 0) return guardado !== undefined;
+  if (!guardado) return true;
+  return !montosIguales(guardado.totalPresupuestado, calculado.totalPresupuestado) || !montosIguales(guardado.totalPagado, calculado.totalPagado);
 }

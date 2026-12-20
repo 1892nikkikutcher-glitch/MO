@@ -8,6 +8,8 @@ import {
   type FabricaEstadoConexion,
 } from "@/lib/estadoConexion";
 import { probarEscriturasPendientes } from "@/lib/escriturasPendientes";
+import { calcularDesfaseDeReloj } from "@/lib/relojDelServidor";
+import { registrarDesfaseDeReloj } from "@/lib/useRelojDelServidor";
 
 const CLAVE_ULTIMA_CONEXION = "mo:ultima-conexion";
 const PLAZO_LATIDO_MS = 6_000;
@@ -17,7 +19,10 @@ async function latidoReal(): Promise<boolean> {
   const corte = setTimeout(() => controlador.abort(), PLAZO_LATIDO_MS);
   try {
     // Con el parámetro y `no-store` ningún caché (navegador, service worker o intermediario) puede contestar por el servidor.
-    const r = await fetch(`/api/ping?t=${Date.now()}`, { cache: "no-store", signal: controlador.signal });
+    const inicio = Date.now();
+    const r = await fetch(`/api/ping?t=${inicio}`, { cache: "no-store", signal: controlador.signal });
+    // La hora del servidor viene en la propia respuesta: sirve para avisar si el reloj de este dispositivo está mal.
+    if (r.ok || r.status === 204) registrarDesfaseDeReloj(calcularDesfaseDeReloj(inicio, Date.now(), r.headers.get("date")));
     return r.ok || r.status === 204;
   } catch {
     return false;

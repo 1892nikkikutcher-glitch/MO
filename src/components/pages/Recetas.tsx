@@ -335,7 +335,9 @@ export default function Recetas() {
       medicamentos: medicamentosRecetados,
       notas,
     };
-    setRecetasPaciente(patientId, (prev) => [receta, ...prev.filter((r) => r.folio !== folio)]);
+    // Se reemplaza SOLO esta receta (por id). Antes se quitaban todas las del mismo folio: si dos dispositivos habían
+    // entregado el mismo folio, guardar una borraba la otra.
+    setRecetasPaciente(patientId, (prev) => [receta, ...prev.filter((r) => r.id !== receta.id)]);
     setGuardado(true);
     return { folio, hora };
   };

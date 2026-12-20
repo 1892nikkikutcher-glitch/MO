@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { detectarCobrosDuplicados, horaDeCreacionDePago } from "@/lib/cobrosDuplicados";
 import {
   formatCurrency,
   tratamientosDeDisponibles,
@@ -1538,6 +1539,12 @@ export default function Pagos({
   const { userEmail, setPagosEliminados, setPagosRealizados, puedeVerFinanzas, cashbackConfig, cashbackMovimientos, setCashbackMovimientos, saldoCashbackDe } = usePatientData();
   const [formaPagoInicial, setFormaPagoInicial] = useState<string | undefined>(undefined);
   const [avisoOtorgado, setAvisoOtorgado] = useState("");
+  // Dos dispositivos pueden cobrar lo mismo a la vez (o uno sin internet): se señala para que una persona decida.
+  const [duplicadosDescartados, setDuplicadosDescartados] = useState<Set<string>>(new Set());
+  const cobrosDuplicados = useMemo(
+    () => detectarCobrosDuplicados(pagos).filter((d) => !duplicadosDescartados.has(d.pagos.map((x) => x.id).join("|"))),
+    [pagos, duplicadosDescartados]
+  );
   const mostrarCashback = puedeVerFinanzas && cashbackConfig.activo;
   const saldoCashback = saldoCashbackDe(patientId);
 
@@ -1757,6 +1764,38 @@ export default function Pagos({
           </button>
         </div>
       )}
+
+      {cobrosDuplicados.map((d) => {
+        const clave = d.pagos.map((x) => x.id).join("|");
+        const primero = d.pagos[0];
+        const horas = d.pagos
+          .map((x) => horaDeCreacionDePago(x.id))
+          .filter((ms): ms is number => ms !== null)
+          .map((ms) => new Date(ms).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" }));
+        const cuantos = d.pagos.length === 2 ? "dos cobros iguales" : `${d.pagos.length} cobros iguales`;
+        return (
+          <div
+            key={clave}
+            role="alert"
+            data-aviso="cobro-duplicado"
+            className="flex items-start justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs text-ink/80"
+          >
+            <span>
+              <strong>Posible cobro duplicado.</strong> Hay {cuantos} de {formatCurrency(primero.total)} en {primero.formaPago} por «
+              {primero.lineas[0]?.label ?? "el mismo concepto"}», registrados con {d.minutos} {d.minutos === 1 ? "minuto" : "minutos"} de
+              diferencia{horas.length > 0 ? ` (${horas.join(", ")})` : ""}. Pasa cuando dos dispositivos cobran lo mismo al mismo tiempo. Si fue un
+              error, pide al administrador que elimine el cobro de más; si fueron cobros reales, ignora este aviso.
+            </span>
+            <button
+              onClick={() => setDuplicadosDescartados((prev) => new Set(prev).add(clave))}
+              className="shrink-0 text-ink/40 hover:text-ink"
+              aria-label="Ignorar aviso de cobro duplicado"
+            >
+              ✕
+            </button>
+          </div>
+        );
+      })}
 
       {pagos.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-edge/15 bg-surface p-10 text-center text-sm text-ink/40">

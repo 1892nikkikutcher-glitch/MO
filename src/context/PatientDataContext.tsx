@@ -26,6 +26,15 @@ import {
   type SaldoCashback,
 } from "@/lib/cashback";
 import { aIncrementos, calcularDeltasFinanzas } from "@/lib/finanzasIncrementos";
+import { cargaDeDocumentoConfig, paresDeActualizacion } from "@/lib/escrituraPorDiferencias";
+import { siguienteFolioReceta } from "@/lib/foliosEntreDispositivos";
+import { useEnLinea } from "@/lib/useEnLinea";
+import {
+  calcularDeltasPresupuestos,
+  deltaLaboratoriosPendientes,
+  deltaPagosCount,
+  type DeltasEstadisticas,
+} from "@/lib/estadisticasIncrementos";
 import {
   ESPERA_ANTES_DE_USAR_RECORDADA_MS,
   guardarMembresiasRecordadas,
@@ -38,6 +47,7 @@ import {
   deleteDoc,
   deleteField,
   doc,
+  FieldPath,
   getDoc,
   getDocs,
   increment,
@@ -70,7 +80,6 @@ import {
   type PerfilDoctor,
   type RolClinica,
   type SavedBudget,
-  type EstadoPresupuesto,
   type Pago,
   type DevolucionPago,
   type Receta,
@@ -102,7 +111,6 @@ import {
   finanzasInicial,
   estadisticasInicial,
   fechaPagoAIso,
-  presupuestosPorEstadoInicial,
   type MetaConfig,
   type FinanzasConfig,
   type EstadisticasGlobales,
@@ -154,6 +162,7 @@ import {
   saldosPendientesInicial,
   calcularSaldoPendiente,
   calcularSaldosGlobales,
+  saldoGuardadoDifiere,
   type EntradaRecalculo,
   type PagosSinLigar,
   type PropuestaAntiguaPaciente,
@@ -215,14 +224,39 @@ function resolveUpdater<T>(updater: Updater<T>, prev: T): T {
   return typeof updater === "function" ? (updater as (prev: T) => T)(prev) : updater;
 }
 
+/** Guarda lo que cambió en una lista. Un registro NUEVO se escribe completo; uno que ya existía se actualiza SOLO en los
+ * campos que este dispositivo cambió. Antes se reescribía el registro entero: si otro dispositivo cambiaba otro campo
+ * del mismo registro mientras tanto (la recepción confirma una cita, el consultorio edita su nota), el segundo en guardar
+ * regresaba el campo del primero a como lo tenía en memoria. Ver `escrituraPorDiferencias.ts`. */
+function guardarRegistroDeLista<T extends { id: string }>(path: string, before: T | undefined, item: T) {
+  const ref = doc(db, path, item.id);
+  const rutaCompleta = `${path}/${item.id}`;
+  const completo = () => setDoc(ref, item).catch((err) => avisarFalloGuardado(rutaCompleta, err));
+  if (!before) {
+    completo();
+    return;
+  }
+  const pares = paresDeActualizacion(before as unknown as Record<string, unknown>, item as unknown as Record<string, unknown>, deleteField);
+  if (pares.length === 0) return;
+  const [[primerCampo, primerValor], ...resto] = pares;
+  try {
+    updateDoc(ref, new FieldPath(primerCampo), primerValor, ...resto.flatMap(([k, v]) => [new FieldPath(k), v])).catch((err) => {
+      // Otro dispositivo borró el registro mientras este lo editaba: se conserva la edición completa (lo borrado queda en
+      // la Papelera), igual que antes de escribir por campos.
+      if ((err as { code?: string } | null)?.code === "not-found") completo();
+      else avisarFalloGuardado(rutaCompleta, err);
+    });
+  } catch (err) {
+    avisarFalloGuardado(rutaCompleta, err);
+  }
+}
+
 function syncFirestoreList<T extends { id: string }>(path: string, prev: T[], next: T[]) {
   const nextIds = new Set(next.map((n) => n.id));
 
   next.forEach((item) => {
     const before = prev.find((p) => p.id === item.id);
-    if (!before || JSON.stringify(before) !== JSON.stringify(item)) {
-      setDoc(doc(db, path, item.id), item).catch((err) => avisarFalloGuardado(`${path}/${item.id}`, err));
-    }
+    if (!before || JSON.stringify(before) !== JSON.stringify(item)) guardarRegistroDeLista(path, before, item);
   });
 
   // Lo que ya no está en `next` se elimina de Firestore — pero NUNCA a secas:
@@ -316,20 +350,6 @@ const MAPA_CON_BAJAS: Record<string, string> = {
   presupuestosCreadosDetalle: "porPresupuesto",
 };
 
-function conBajasPersistentes<T extends object>(name: string, prev: T, next: T): T {
-  const clave = MAPA_CON_BAJAS[name];
-  if (!clave) return next;
-  const mapaPrev = (prev as Record<string, unknown>)[clave] as Record<string, unknown> | undefined;
-  const mapaNext = (next as Record<string, unknown>)[clave] as Record<string, unknown> | undefined;
-  if (!mapaPrev || !mapaNext || typeof mapaPrev !== "object" || typeof mapaNext !== "object") return next;
-  const quitadas = Object.keys(mapaPrev).filter((k) => !(k in mapaNext));
-  if (quitadas.length === 0) return next;
-  return {
-    ...next,
-    [clave]: { ...mapaNext, ...Object.fromEntries(quitadas.map((k) => [k, deleteField()])) },
-  };
-}
-
 /** Documento único sincronizado en tiempo real en `users/{clinicUid}/config/<name>`. */
 function useFirestoreDoc<T extends object>(clinicUid: string | null, name: string, defaultValue: T) {
   const [value, setValueState] = useState<T>(defaultValue);
@@ -380,9 +400,19 @@ function useFirestoreDoc<T extends object>(clinicUid: string | null, name: strin
       // a todos ellos a la vez contra un guardado que reemplace el
       // documento completo con datos incompletos.
       const next = resolveUpdater(updater, prev);
-      setDoc(doc(db, path, name), conBajasPersistentes(name, prev, next), { merge: true }).catch((err) =>
-        avisarFalloGuardado(`${path}/${name}`, err)
+      // Solo lo que ESTE dispositivo cambió (ver `escrituraPorDiferencias.ts`): mandar el documento completo reescribía
+      // también las entradas de otros pacientes con lo que este dispositivo tenía en memoria, y pisaba lo que otro
+      // dispositivo acababa de guardar.
+      const carga = cargaDeDocumentoConfig(
+        name,
+        prev as Record<string, unknown>,
+        next as Record<string, unknown>,
+        MAPA_CON_BAJAS,
+        deleteField
       );
+      if (carga) {
+        setDoc(doc(db, path, name), carga, { merge: true }).catch((err) => avisarFalloGuardado(`${path}/${name}`, err));
+      }
       return next;
     });
   };
@@ -1442,7 +1472,7 @@ export function PatientDataProvider({
   /** Pesos que el resumen de cobros recibió de golpe al completarse solo contra los pagos reales (ver el efecto de abajo). */
   const [resumenCompletado, setResumenCompletado] = useState<number | null>(null);
   const completandoResumen = useRef(false);
-  const [estadisticas, setEstadisticas] = useFirestoreDoc<EstadisticasGlobales>(
+  const [estadisticas] = useFirestoreDoc<EstadisticasGlobales>(
     clinicUid,
     "estadisticas",
     estadisticasInicial
@@ -1569,9 +1599,27 @@ export function PatientDataProvider({
     "folioReceta",
     { siguiente: 1 }
   );
+  // Último folio que ESTE dispositivo entregó: dos recetas seguidas antes de que el contador se actualice no repiten.
+  const ultimoFolioRecetaConsumido = useRef(0);
   const consumirSiguienteFolioReceta = (): string => {
-    const folio = folioReceta.siguiente;
-    setFolioReceta({ siguiente: folio + 1 });
+    // El mayor entre el contador y lo que la bitácora de recetas ya trae de los demás dispositivos (ver
+    // `foliosEntreDispositivos.ts`): un dispositivo con el contador atrasado no repite un folio ya usado.
+    const folio = siguienteFolioReceta({
+      contador: folioReceta.siguiente,
+      folios: recetasLog.map((l) => l.folio),
+      ultimoConsumido: ultimoFolioRecetaConsumido.current,
+    });
+    ultimoFolioRecetaConsumido.current = folio;
+    if (clinicUid) {
+      // El contador avanza con un incremento del servidor, no con "mi copia + 1": dos dispositivos que consumen a la
+      // vez suman los dos.
+      const ruta = `${rutaDatosClinica(clinicUid)}/config/folioReceta`;
+      try {
+        setDoc(doc(db, ruta), { siguiente: increment(1) }, { merge: true }).catch((err) => avisarFalloGuardado(ruta, err));
+      } catch (err) {
+        avisarFalloGuardado(ruta, err);
+      }
+    }
     return String(folio);
   };
   const renumerarFoliosRecetas = async () => {
@@ -2079,90 +2127,30 @@ export function PatientDataProvider({
     });
   };
 
+  /** Suma un cambio a `config/estadisticas` como incremento atómico del
+   * servidor (ver `estadisticasIncrementos.ts`): no importa qué copia del
+   * documento tenga este dispositivo, ni si hay internet en este momento —
+   * Firestore lo suma sobre lo que de verdad hay guardado. El Inicio se
+   * actualiza solo con el onSnapshot que ya escucha el documento. */
+  const sumarAEstadisticas = (deltas: DeltasEstadisticas | null) => {
+    if (!clinicUid || !deltas) return;
+    const ruta = `${rutaDatosClinica(clinicUid)}/config/estadisticas`;
+    try {
+      setDoc(doc(db, ruta), aIncrementos(deltas as Record<string, unknown>, increment), { merge: true }).catch((err) =>
+        avisarFalloGuardado(ruta, err)
+      );
+    } catch (err) {
+      avisarFalloGuardado(ruta, err);
+    }
+  };
+
   /** Refleja en `config/estadisticas` el total presupuestado y el conteo por
    * mes (alta, edición o baja de un presupuesto) para que los KPIs "Saldo
    * Pendiente" y "Presupuestos del Mes" del Dashboard sean reales sin
    * depender de tener cada expediente de paciente cargado — mismo patrón que
    * `registrarDeltaFinanzas` usa para los pagos. */
   const registrarDeltaPresupuestos = (prevArr: SavedBudget[], next: SavedBudget[]) => {
-    const deltaTotal = next.reduce((s, p) => s + p.total, 0) - prevArr.reduce((s, p) => s + p.total, 0);
-    const conMes = (arr: SavedBudget[]) =>
-      arr.map((p) => (fechaPagoAIso(p.fecha) ?? "").slice(0, 7)).filter(Boolean);
-    const mesesPrev = conMes(prevArr);
-    const mesesNext = conMes(next);
-    const meses = new Set([...mesesPrev, ...mesesNext]);
-
-    // Mismo dato que conMes pero SIN recortar a "YYYY-MM" — día completo,
-    // para poder filtrar por un rango exacto (Hoy/Semana) en el Dashboard,
-    // no solo por mes calendario.
-    const conDiaYValor = (arr: SavedBudget[]) =>
-      arr.map((p) => ({ dia: fechaPagoAIso(p.fecha) ?? "", valor: p.total })).filter((p) => p.dia);
-    const diasPrev = conDiaYValor(prevArr);
-    const diasNext = conDiaYValor(next);
-    const dias = new Set([...diasPrev, ...diasNext].map((p) => p.dia));
-
-    // Una alternativa que el paciente no eligió cuenta como "no aceptada" en las estadísticas del Dashboard.
-    const estadoDe = (p: SavedBudget): Exclude<EstadoPresupuesto, "no_elegida"> => {
-      const e = p.estado ?? "pendiente";
-      return e === "no_elegida" ? "rechazado" : e;
-    };
-    const estados: Exclude<EstadoPresupuesto, "no_elegida">[] = ["pendiente", "aceptado", "rechazado", "expirado"];
-    const deltasPorEstado = Object.fromEntries(
-      estados.map((estado) => [
-        estado,
-        {
-          cantidad:
-            next.filter((p) => estadoDe(p) === estado).length -
-            prevArr.filter((p) => estadoDe(p) === estado).length,
-          valor:
-            next.filter((p) => estadoDe(p) === estado).reduce((s, p) => s + p.total, 0) -
-            prevArr.filter((p) => estadoDe(p) === estado).reduce((s, p) => s + p.total, 0),
-        },
-      ])
-    ) as Record<Exclude<EstadoPresupuesto, "no_elegida">, { cantidad: number; valor: number }>;
-    const hayDeltaEstado = estados.some(
-      (e) => deltasPorEstado[e].cantidad !== 0 || deltasPorEstado[e].valor !== 0
-    );
-
-    if (deltaTotal === 0 && meses.size === 0 && !hayDeltaEstado) return;
-    setEstadisticas((prevEst) => {
-      const presupuestosPorMes = { ...prevEst.presupuestosPorMes };
-      meses.forEach((mes) => {
-        const deltaMes =
-          mesesNext.filter((m) => m === mes).length - mesesPrev.filter((m) => m === mes).length;
-        if (deltaMes !== 0) presupuestosPorMes[mes] = (presupuestosPorMes[mes] ?? 0) + deltaMes;
-      });
-      const presupuestosPorFecha = { ...(prevEst.presupuestosPorFecha ?? {}) };
-      dias.forEach((dia) => {
-        const cantidadPrev = diasPrev.filter((p) => p.dia === dia).length;
-        const cantidadNext = diasNext.filter((p) => p.dia === dia).length;
-        const valorPrevDia = diasPrev.filter((p) => p.dia === dia).reduce((s, p) => s + p.valor, 0);
-        const valorNextDia = diasNext.filter((p) => p.dia === dia).reduce((s, p) => s + p.valor, 0);
-        const deltaCantidad = cantidadNext - cantidadPrev;
-        const deltaValor = valorNextDia - valorPrevDia;
-        if (deltaCantidad !== 0 || deltaValor !== 0) {
-          const actual = presupuestosPorFecha[dia] ?? { cantidad: 0, valor: 0 };
-          presupuestosPorFecha[dia] = { cantidad: actual.cantidad + deltaCantidad, valor: actual.valor + deltaValor };
-        }
-      });
-      const presupuestosPorEstadoPrev = prevEst.presupuestosPorEstado ?? presupuestosPorEstadoInicial;
-      const presupuestosPorEstado = Object.fromEntries(
-        estados.map((estado) => [
-          estado,
-          {
-            cantidad: presupuestosPorEstadoPrev[estado].cantidad + deltasPorEstado[estado].cantidad,
-            valor: presupuestosPorEstadoPrev[estado].valor + deltasPorEstado[estado].valor,
-          },
-        ])
-      ) as EstadisticasGlobales["presupuestosPorEstado"];
-      return {
-        ...prevEst,
-        totalPresupuestado: prevEst.totalPresupuestado + deltaTotal,
-        presupuestosPorMes,
-        presupuestosPorFecha,
-        presupuestosPorEstado,
-      };
-    });
+    sumarAEstadisticas(calcularDeltasPresupuestos(prevArr, next));
   };
 
   /** Refleja en `config/presupuestosPendientesDetalle` cada presupuesto sin
@@ -2445,10 +2433,7 @@ export function PatientDataProvider({
     const idsPrevios = new Set(prevArr.map((p) => p.id));
     const hoyIso = toISODate(new Date());
     if (next.some((p) => !idsPrevios.has(p.id) && fechaPagoAIso(p.fecha) === hoyIso)) acreditarAtencionEnCita(patientId);
-    const deltaCount = next.length - prevArr.length;
-    if (deltaCount !== 0) {
-      setEstadisticas((prevEst) => ({ ...prevEst, pagosCount: prevEst.pagosCount + deltaCount }));
-    }
+    sumarAEstadisticas(deltaPagosCount(next.length - prevArr.length));
     registrarSaldoPendiente(patientId, presupuestosRecientes.current[patientId] ?? [], next, devolucionesPorPaciente[patientId] ?? []);
     // Un pago nuevo (o borrado) puede dejar un presupuesto cobrado por completo, o volver a abrirlo: se actualiza su marca en
     // el detalle de Presupuestado. Solo se escribe si algo cambia.
@@ -2543,6 +2528,34 @@ export function PatientDataProvider({
       devolucionesPorPaciente[patientId] ?? []
     );
   };
+
+  /** Autocorrección del saldo entre dispositivos. Si dos dispositivos cobran al mismo paciente casi a la vez (o uno
+   * trabajó sin internet), cada uno guarda el saldo que calculó con lo que alcanzó a ver y el último deja la cifra de
+   * quien no vio el cobro del otro. Aquí, con los tres listados del paciente ya completos (solo el administrador los
+   * lee todos), se compara el saldo guardado contra el real y, si difiere, se corrige. Es determinista: todos los
+   * dispositivos llegan a la misma cifra, así que no hay vaivén. Solo con internet, para no escribir con datos viejos
+   * de la memoria del dispositivo. */
+  const enLineaParaSaldos = useEnLinea();
+  useEffect(() => {
+    if (!clinicUid || rol !== "admin" || !enLineaParaSaldos) return;
+    const espera = setTimeout(() => {
+      for (const patientId of Object.keys(pagosPorPaciente)) {
+        if (!(patientId in presupuestosPorPaciente) || !(patientId in devolucionesPorPaciente)) continue;
+        const paciente = patients.find((p) => p.id === patientId);
+        if (!paciente || paciente.fusionadoEnId) continue;
+        const calculado = calcularSaldoPendiente(
+          presupuestosPorPaciente[patientId],
+          pagosPorPaciente[patientId],
+          devolucionesPorPaciente[patientId]
+        );
+        if (saldoGuardadoDifiere(saldosPendientes.porPaciente?.[patientId], calculado)) {
+          registrarSaldoPendiente(patientId, presupuestosPorPaciente[patientId], pagosPorPaciente[patientId], devolucionesPorPaciente[patientId]);
+        }
+      }
+    }, 2500);
+    return () => clearTimeout(espera);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clinicUid, rol, enLineaParaSaldos, pagosPorPaciente, presupuestosPorPaciente, devolucionesPorPaciente, saldosPendientes]);
 
   /** Recalcula desde cero los saldos de TODOS los pacientes leyendo sus
    * presupuestos, pagos y devoluciones reales de Firestore (no el resumen
@@ -2682,7 +2695,7 @@ export function PatientDataProvider({
           const next = [nuevo, ...prevArr];
           await setDoc(refItem, nuevo);
           registrarDeltaFinanzas(prevArr, next);
-          setEstadisticas((prevEst) => ({ ...prevEst, pagosCount: prevEst.pagosCount + 1 }));
+          sumarAEstadisticas(deltaPagosCount(1));
           registrarSaldoPendiente(pid, presupuestos, next, devoluciones);
           r = ok;
         }
@@ -3180,12 +3193,7 @@ export function PatientDataProvider({
     const contarPendientes = (arr: SolicitudLaboratorio[]) =>
       arr.filter((s) => s.estatus !== "Recibido").length;
     const deltaPendientes = contarPendientes(next) - contarPendientes(prevArr);
-    if (deltaPendientes !== 0) {
-      setEstadisticas((prevEst) => ({
-        ...prevEst,
-        laboratoriosPendientesCount: prevEst.laboratoriosPendientesCount + deltaPendientes,
-      }));
-    }
+    sumarAEstadisticas(deltaLaboratoriosPendientes(deltaPendientes));
     registrarLaboratoriosPendientes(patientId, prevArr, next);
     registrarLogOts(patientId, prevArr, next);
 
