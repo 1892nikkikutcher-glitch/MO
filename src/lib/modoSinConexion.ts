@@ -48,3 +48,9 @@ export function direccionSinParametro(href: string): string {
   url.searchParams.delete(PARAM_MODO_SIN_CONEXION);
   return url.pathname + (url.search || "") + url.hash;
 }
+
+/** ¿Este dispositivo tiene encendido el modo sin conexión? Misma regla que `decidirServiceWorker` (parámetro
+ * aparte): lo usa la precarga de expedientes para no gastar lecturas ni espacio en dispositivos que no lo piden. */
+export function modoSinConexionEncendido(e: Pick<EntradaDecision, "valorLocal" | "porDefecto" | "desactivadoPorBuild">): boolean {
+  return decidirServiceWorker({ ...e, produccion: true, parametro: null }).accion === "registrar";
+}

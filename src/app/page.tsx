@@ -11,6 +11,8 @@ import {
 } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import Dashboard from "@/components/Dashboard";
+import ConfirmarCierreSesion from "@/components/ConfirmarCierreSesion";
+import { probarEscriturasPendientes } from "@/lib/escriturasPendientes";
 import AvisoCorreoSugerido from "@/components/AvisoCorreoSugerido";
 import { sugerirCorreo } from "@/lib/correoSugerencia";
 import { CAMPANA_ANIO_GRATIS, REFERIDOS } from "@/lib/planesConfig";
@@ -33,6 +35,7 @@ export default function Home() {
   const [success, setSuccess] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
+  const [confirmarSalida, setConfirmarSalida] = useState(false);
   // Campaña "Año gratis": lugares que quedan (null = aún no se sabe o no se pudo consultar: no se muestra nada).
   const [lugares, setLugares] = useState<number | null>(null);
   const [llegoPorInvitacion, setLlegoPorInvitacion] = useState(false);
@@ -186,22 +189,39 @@ export default function Home() {
     }
   };
 
+  const cerrarSesion = () => {
+    auth.signOut();
+    setEmail("");
+    setPassword("");
+    switchView("login");
+  };
+
   if (checkingSession) {
     return <main className="bg-app flex min-h-screen items-center justify-center" />;
   }
 
   if (user) {
     return (
-      <Dashboard
-        uid={user.uid}
-        userEmail={user.email ?? ""}
-        onLogout={() => {
-          auth.signOut();
-          setEmail("");
-          setPassword("");
-          switchView("login");
-        }}
-      />
+      <>
+        <Dashboard
+          uid={user.uid}
+          userEmail={user.email ?? ""}
+          onLogout={async () => {
+            // Con cambios que aún no llegan al servidor se pregunta antes: ver ConfirmarCierreSesion.
+            if (await probarEscriturasPendientes()) setConfirmarSalida(true);
+            else cerrarSesion();
+          }}
+        />
+        {confirmarSalida && (
+          <ConfirmarCierreSesion
+            onSeguir={() => setConfirmarSalida(false)}
+            onCerrar={() => {
+              setConfirmarSalida(false);
+              cerrarSesion();
+            }}
+          />
+        )}
+      </>
     );
   }
 

@@ -1,27 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEstadoConexion } from "@/lib/useEstadoConexion";
 
-/** ¿Hay conexión ahora mismo? Se actualiza sola con los eventos `online`/`offline` del navegador. Arranca en
- * `true` (igual en el servidor y en el cliente) para no romper la hidratación; el valor real llega en el primer
- * efecto. Nota: `navigator.onLine` solo sabe si el dispositivo tiene una red, no si esa red llega a internet —
- * la detección real (con latido contra el servidor) es parte de la Fase 2 del modo sin conexión. */
+/** ¿Hay conexión ahora mismo? Sale del latido contra el servidor (`/api/ping`), no solo de `navigator.onLine`: un
+ * Wi-Fi sin salida a internet cuenta como "sin conexión". Arranca en `true` (igual en el servidor y en el cliente)
+ * para no romper la hidratación; el valor real llega después del primer efecto. Ver `estadoConexion.ts`. */
 export function useEnLinea(): boolean {
-  const [enLinea, setEnLinea] = useState(true);
-
-  useEffect(() => {
-    setEnLinea(navigator.onLine);
-    const alConectar = () => setEnLinea(true);
-    const alDesconectar = () => setEnLinea(false);
-    window.addEventListener("online", alConectar);
-    window.addEventListener("offline", alDesconectar);
-    return () => {
-      window.removeEventListener("online", alConectar);
-      window.removeEventListener("offline", alDesconectar);
-    };
-  }, []);
-
-  return enLinea;
+  return useEstadoConexion().enLinea;
 }
 
 /** Texto estándar para lo que hoy solo funciona con conexión. */

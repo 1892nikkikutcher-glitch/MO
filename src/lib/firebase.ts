@@ -71,6 +71,8 @@ if (usarEmuladores && typeof window !== "undefined") {
  * documento con un campo opcional así) fallaba al guardar. Es la solución
  * oficial de Firestore para esto, en vez de perseguir a mano cada campo
  * opcional de cada tipo. */
+const TAMANO_CACHE_BYTES = 150 * 1024 * 1024;
+
 function crearFirestore() {
   if (typeof window === "undefined") return initializeFirestore(app, { ignoreUndefinedProperties: true });
   if (usarEmuladores) {
@@ -94,7 +96,9 @@ function crearFirestore() {
   }
   try {
     return initializeFirestore(app, {
-      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+      // 150 MB en vez de los 40 MB por defecto: pasado el límite el SDK empieza a tirar lo menos usado, y en un
+      // dispositivo sin conexión eso sería perder justo el expediente que se necesita (ver precargaSinConexion.ts).
+      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager(), cacheSizeBytes: TAMANO_CACHE_BYTES }),
       ignoreUndefinedProperties: true,
     });
   } catch (err) {
