@@ -210,7 +210,7 @@ describe("textos del aviso", () => {
     const t = textoSinConexion(base, 1_000_000 + 12 * 60_000);
     expect(t.titulo).toContain("hace 12 min");
     expect(t.detalle).toContain("registrar pagos, citas y notas");
-    expect(t.detalle).toContain("Devoluciones, fotos, firmas");
+    expect(t.detalle).toContain("devoluciones y las fotos quedan como pendientes");
     expect(t.detalle).not.toContain("No cierres sesión");
   });
 

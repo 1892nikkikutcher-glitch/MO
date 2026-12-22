@@ -18,6 +18,7 @@ import { detectarDispositivo, dispositivosConfigInicial, type DispositivosConfig
 import {
   cashbackConfigInicial,
   normalizarConfigCashback,
+  idCashbackGenerado,
   revertirCashbackPorDevolucion,
   saldoCashback,
   sincronizarCashbackConPagos,
@@ -29,6 +30,11 @@ import { aIncrementos, calcularDeltasFinanzas } from "@/lib/finanzasIncrementos"
 import { cargaDeDocumentoConfig, paresDeActualizacion } from "@/lib/escrituraPorDiferencias";
 import { siguienteFolioReceta } from "@/lib/foliosEntreDispositivos";
 import { useEnLinea } from "@/lib/useEnLinea";
+import { agregarTarea, actualizarTarea, conCandadoDeCola, leerCola, obtenerTarea, quitarTarea } from "@/lib/colaSinConexion";
+import { type TareaDevolucion, type TareaFoto } from "@/lib/colaSinConexionPuro";
+import { procesarCola, type DependenciasProcesador } from "@/lib/procesadorCola";
+import { agregarFotoAlExpediente, subirArchivoDeFoto } from "@/lib/fotosExpediente";
+import { useColaDeEstaCuenta } from "@/lib/useColaSinConexion";
 import {
   calcularDeltasPresupuestos,
   deltaLaboratoriosPendientes,
@@ -1010,6 +1016,9 @@ type PatientDataContextValue = {
     input: DevolucionInput,
     patientName: string
   ) => Promise<{ devolucion: DevolucionPago; saldoSincronizado: boolean }>;
+  /** Sin conexión: guarda la devolución en la cola de este dispositivo como PENDIENTE. No mueve saldo ni corte de caja
+   * hasta que el servidor la confirma (ver `procesadorCola.ts`); entonces aparece como confirmada en el aviso de arriba. */
+  encolarDevolucion: (devolucionId: string, input: DevolucionInput, patientName: string) => Promise<void>;
   /** Solo válido antes de completar — un borrador nunca movió dinero real. */
   cancelarDevolucion: (patientId: string, devolucionId: string) => Promise<void>;
   /** Anota un ajuste posterior a una devolución YA completada — nunca la
@@ -3017,6 +3026,94 @@ export function PatientDataProvider({
     return { devolucion, saldoSincronizado };
   };
 
+  const encolarDevolucion = async (devolucionId: string, input: DevolucionInput, patientName: string) => {
+    if (!clinicUid) throw new Error("Sin clínica activa.");
+    const id = `dev-${devolucionId}`;
+    // Doble clic o reintento: si ya está en la cola (o ya se confirmó) no se vuelve a crear.
+    if (await obtenerTarea(id)) return;
+    const tarea: TareaDevolucion = {
+      id,
+      tipo: "devolucion",
+      clinicUid,
+      uid,
+      creadoEn: Date.now(),
+      estado: "pendiente",
+      intentos: 0,
+      proximoIntento: 0,
+      patientId: input.patientId,
+      patientName,
+      devolucionId,
+      input,
+    };
+    await agregarTarea(tarea);
+  };
+
+  /** Lo de después de que el servidor confirma una devolución que esperó en la cola: devolver el cashback que generó el
+   * pago y poner al día el saldo del paciente. Se lee todo del servidor (no de la memoria del dispositivo, que puede no
+   * tener cargado a ese paciente). */
+  const aplicarEfectosDeDevolucionEnCola = async (t: TareaDevolucion) => {
+    const raiz = rutaDatosClinica(clinicUid);
+    const base = `${raiz}/pacientes/${t.patientId}`;
+    const [pagoSnap, devSnap] = await Promise.all([
+      getDoc(doc(db, `${base}/pagos/${t.input.pagoOrigenId}`)),
+      getDoc(doc(db, `${base}/devoluciones/${t.devolucionId}`)),
+    ]);
+    if (pagoSnap.exists() && devSnap.exists()) {
+      const pago = { ...(pagoSnap.data() as Pago), id: pagoSnap.id };
+      const dev = devSnap.data() as DevolucionPago;
+      const movRef = doc(db, `${raiz}/cashbackMovimientos/${idCashbackGenerado(pago.id)}`);
+      const movSnap = await getDoc(movRef);
+      if (movSnap.exists()) {
+        const antes = [{ ...(movSnap.data() as MovimientoCashback), id: movSnap.id }];
+        const despues = revertirCashbackPorDevolucion(antes, pago.id, dev.monto, pago.total, new Date().toISOString());
+        const nuevo = despues.find((m) => m.id === movSnap.id);
+        if (!nuevo) await deleteDoc(movRef);
+        else if (nuevo !== antes[0]) await setDoc(movRef, nuevo);
+      }
+    }
+    const [presupuestos, pagos, devoluciones] = await Promise.all([
+      leerSubcoleccion<SavedBudget>(t.patientId, "presupuestos"),
+      leerSubcoleccion<Pago>(t.patientId, "pagos"),
+      leerSubcoleccion<DevolucionPago>(t.patientId, "devoluciones"),
+    ]);
+    registrarSaldoPendiente(t.patientId, presupuestos, pagos, devoluciones);
+  };
+
+  /** Cola de pendientes de este dispositivo (devoluciones sin conexión, fotos por subir): se procesa sola cuando hay
+   * conexión y se reintenta cada pocos segundos mientras quede algo (ver `procesadorCola.ts`). Si dos pestañas de la
+   * misma cuenta están abiertas, solo una procesa a la vez. */
+  const { tareas: tareasDeCola } = useColaDeEstaCuenta(clinicUid, uid);
+  const enLineaParaCola = useEnLinea();
+  const procesarColaRef = useRef<() => Promise<void>>(async () => undefined);
+  procesarColaRef.current = async () => {
+    if (!clinicUid) return;
+    const deps: DependenciasProcesador = {
+      ahora: () => Date.now(),
+      confirmarDevolucion: async (t) => {
+        const { idempotente } = await completarDevolucion(db, clinicUid, t.devolucionId, t.input, t.uid, t.patientName);
+        return { idempotente };
+      },
+      aplicarEfectosDevolucion: aplicarEfectosDeDevolucionEnCola,
+      subirFoto: async (t: TareaFoto) => {
+        const url = await subirArchivoDeFoto(t.registro.path, t.blob);
+        await agregarFotoAlExpediente(db, clinicUid, t.patientId, t.campo, { ...t.registro, url });
+      },
+      guardar: (id, cambios) => actualizarTarea(id, cambios),
+      obtener: (id) => obtenerTarea(id),
+      quitar: (id) => quitarTarea(id),
+    };
+    await conCandadoDeCola(async () => {
+      await procesarCola(leerCola(), clinicUid, uid, deps);
+    });
+  };
+  const hayPendientesEnCola = tareasDeCola.some((t) => t.estado === "pendiente");
+  useEffect(() => {
+    if (!clinicUid || !enLineaParaCola || !hayPendientesEnCola) return;
+    void procesarColaRef.current();
+    const t = setInterval(() => void procesarColaRef.current(), 8_000);
+    return () => clearInterval(t);
+  }, [clinicUid, enLineaParaCola, hayPendientesEnCola, tareasDeCola.length]);
+
   const cancelarDevolucion = async (patientId: string, devolucionId: string) => {
     if (!clinicUid) return;
     await cancelarDevolucionBorrador(db, clinicUid, patientId, devolucionId, uid);
@@ -3981,6 +4078,7 @@ export function PatientDataProvider({
         devolucionesPorPaciente,
         devolucionesLog,
         registrarDevolucion,
+        encolarDevolucion,
         cancelarDevolucion,
         corregirDevolucion,
         reconciliarSaldoPendiente,

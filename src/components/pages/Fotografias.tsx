@@ -3,9 +3,11 @@
 import { useRef, useState } from "react";
 import ConfirmarEliminar from "@/components/ConfirmarEliminar";
 import { usePatientData } from "@/context/PatientDataContext";
-import { fotosVacias, type FotoPaciente } from "@/lib/patientData";
-import { subirFotoPaciente } from "@/lib/fotosPaciente";
-import { MOTIVO_REQUIERE_CONEXION, useEnLinea } from "@/lib/useEnLinea";
+import type { FotoPaciente } from "@/lib/patientData";
+import { actualizarTarea, obtenerTarea, quitarTarea } from "@/lib/colaSinConexion";
+import type { CampoFotoCola, FotoVisible, TareaFoto } from "@/lib/colaSinConexionPuro";
+import { idTareaDeFoto, subirOEncolarFoto } from "@/lib/fotosSinConexion";
+import { useFotosConPendientes } from "@/lib/useFotosConPendientes";
 import {
   conVista,
   esVistaIntraoral,
@@ -74,6 +76,22 @@ function TrashIcon() {
   );
 }
 
+/** Una foto que aún espera conexión en este dispositivo: se ve aquí, pero todavía no está en el expediente ni la ven los demás. */
+const esPendiente = (foto: FotoPaciente | null | undefined) => !!(foto as FotoVisible | null | undefined)?.pendiente;
+
+function InsigniaPendiente() {
+  return (
+    <span
+      data-foto-pendiente
+      className="pointer-events-none absolute left-1.5 top-1.5 z-10 rounded-full bg-warning px-2 py-0.5 text-[10px] font-semibold text-black shadow"
+    >
+      ⏳ Pendiente de subir
+    </span>
+  );
+}
+
+const MENSAJE_PENDIENTE_DESCARTAR = "Todavía no se sube: se descartará de este dispositivo y no quedará en el expediente.";
+
 /** Tarjeta de una sola foto (Foto de Perfil, INE Frente, INE Reverso) —
  * comparten el mismo patrón: círculo/recuadro de vista previa + subir o
  * cambiar + descargar. */
@@ -94,7 +112,6 @@ function SingleUploadCard({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [subiendo, setSubiendo] = useState(false);
-  const enLinea = useEnLinea();
   const [error, setError] = useState("");
   const [confirmarEliminar, setConfirmarEliminar] = useState(false);
 
@@ -130,8 +147,7 @@ function SingleUploadCard({
           <div className="flex flex-wrap gap-2">
             <button
               onClick={() => inputRef.current?.click()}
-              disabled={subiendo || !enLinea}
-              title={enLinea ? undefined : MOTIVO_REQUIERE_CONEXION}
+              disabled={subiendo}
               className="flex items-center gap-2 rounded-lg border border-accent/40 px-3 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/10 disabled:opacity-50"
             >
               <UploadIcon />
@@ -169,6 +185,11 @@ function SingleUploadCard({
             }}
           />
           <p className="text-xs text-ink/30">{ayuda}</p>
+          {esPendiente(foto) && (
+            <p data-foto-pendiente className="text-xs font-semibold text-warning">
+              ⏳ Pendiente de subir: se envía sola cuando regrese la conexión.
+            </p>
+          )}
           {error && <p className="text-xs text-danger">{error}</p>}
         </div>
       </div>
@@ -176,7 +197,7 @@ function SingleUploadCard({
       {confirmarEliminar && (
         <ConfirmarEliminar
           titulo={label ? `¿Quitar ${label.toLowerCase()}?` : "¿Quitar esta foto?"}
-          mensaje="Quedará guardado en la Papelera por si necesitas recuperarlo."
+          mensaje={esPendiente(foto) ? MENSAJE_PENDIENTE_DESCARTAR : "Quedará guardado en la Papelera por si necesitas recuperarlo."}
           onCancel={() => setConfirmarEliminar(false)}
           onConfirm={() => {
             onRemove();
@@ -202,7 +223,6 @@ function GalleryUploadCard({
   const inputRef = useRef<HTMLInputElement>(null);
   const [fotoAEliminar, setFotoAEliminar] = useState<FotoPaciente | null>(null);
   const [subiendo, setSubiendo] = useState(false);
-  const enLinea = useEnLinea();
   const [error, setError] = useState("");
 
   return (
@@ -213,8 +233,7 @@ function GalleryUploadCard({
         </div>
         <button
           onClick={() => inputRef.current?.click()}
-          disabled={subiendo || !enLinea}
-          title={enLinea ? undefined : MOTIVO_REQUIERE_CONEXION}
+          disabled={subiendo}
           className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-accent/40 px-3 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/10 disabled:opacity-50"
         >
           <UploadIcon />
@@ -261,6 +280,7 @@ function GalleryUploadCard({
               key={foto.id}
               className="group relative aspect-square overflow-hidden rounded-xl border border-edge/10 bg-inset"
             >
+              {esPendiente(foto) && <InsigniaPendiente />}
               {/* Un toque abre la imagen completa en otra pestaña (para ver el detalle de una radiografía). */}
               <a href={foto.url} target="_blank" rel="noreferrer" title="Abrir imagen completa" className="block h-full w-full">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -291,7 +311,7 @@ function GalleryUploadCard({
       {fotoAEliminar && (
         <ConfirmarEliminar
           titulo="¿Eliminar esta fotografía?"
-          mensaje="Quedará guardado en la Papelera por si necesitas recuperarlo."
+          mensaje={esPendiente(fotoAEliminar) ? MENSAJE_PENDIENTE_DESCARTAR : "Quedará guardado en la Papelera por si necesitas recuperarlo."}
           onCancel={() => setFotoAEliminar(null)}
           onConfirm={() => {
             onRemove(fotoAEliminar);
@@ -467,7 +487,6 @@ function FotosConDetallesCard({
   const [editando, setEditando] = useState<FotoPaciente | null>(null);
   const [fotoAEliminar, setFotoAEliminar] = useState<FotoPaciente | null>(null);
   const [subiendo, setSubiendo] = useState(false);
-  const enLinea = useEnLinea();
   const [error, setError] = useState("");
 
   const subir = async (files: File[], detalles: { tipo?: string; nota?: string }) => {
@@ -497,8 +516,7 @@ function FotosConDetallesCard({
         </div>
         <button
           onClick={() => inputRef.current?.click()}
-          disabled={subiendo || !enLinea}
-          title={enLinea ? undefined : MOTIVO_REQUIERE_CONEXION}
+          disabled={subiendo}
           className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-accent/40 px-3 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/10 disabled:opacity-50"
         >
           <UploadIcon />
@@ -528,6 +546,7 @@ function FotosConDetallesCard({
           {fotos.map((foto) => (
             <div key={foto.id} className="overflow-hidden rounded-xl border border-edge/10 bg-inset">
               <div className="group relative aspect-[16/9]">
+                {esPendiente(foto) && <InsigniaPendiente />}
                 {/* Un toque abre la imagen completa en otra pestaña (para ver el detalle). */}
                 <a href={foto.url} target="_blank" rel="noreferrer" title="Abrir imagen completa" className="block h-full w-full">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -607,7 +626,7 @@ function FotosConDetallesCard({
       {fotoAEliminar && (
         <ConfirmarEliminar
           titulo={config.eliminarTitulo}
-          mensaje="Quedará guardada en la Papelera por si necesitas recuperarla."
+          mensaje={esPendiente(fotoAEliminar) ? MENSAJE_PENDIENTE_DESCARTAR : "Quedará guardada en la Papelera por si necesitas recuperarla."}
           onCancel={() => setFotoAEliminar(null)}
           onConfirm={() => {
             onRemove(fotoAEliminar);
@@ -634,7 +653,6 @@ function IntraoralesCard({
   onRemove: (foto: FotoPaciente) => void;
 }) {
   const [subiendoVista, setSubiendoVista] = useState<VistaIntraoral | null>(null);
-  const enLinea = useEnLinea();
   const [error, setError] = useState("");
   const [fotoAEliminar, setFotoAEliminar] = useState<FotoPaciente | null>(null);
   const [anterioresAbiertas, setAnterioresAbiertas] = useState<Partial<Record<VistaIntraoral, boolean>>>({});
@@ -665,7 +683,7 @@ function IntraoralesCard({
       accept="image/*"
       multiple={vista === "acercamiento"}
       className="sr-only"
-      disabled={subiendoVista !== null || !enLinea}
+      disabled={subiendoVista !== null}
       onChange={(e) => {
         // Copia a un arreglo antes de limpiar el input (la FileList es la misma en vivo).
         const files = e.target.files ? Array.from(e.target.files) : [];
@@ -707,6 +725,7 @@ function IntraoralesCard({
                 {actual && <span className="text-[11px] text-ink/40">{fechaCorta(actual.fecha)}</span>}
               </div>
               <div className="relative aspect-[4/3] overflow-hidden rounded-xl border border-edge/10 bg-inset">
+                {esPendiente(actual) && <InsigniaPendiente />}
                 {actual ? (
                   <a href={actual.url} target="_blank" rel="noreferrer" title="Abrir imagen completa" className="block h-full w-full">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -728,7 +747,7 @@ function IntraoralesCard({
                 <div className="flex flex-wrap gap-2">
                   <label
                     className={`flex cursor-pointer items-center gap-2 rounded-lg border border-accent/40 px-3 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/10 ${
-                      subiendoVista !== null || !enLinea ? "pointer-events-none opacity-50" : ""
+                      subiendoVista !== null ? "pointer-events-none opacity-50" : ""
                     }`}
                   >
                     <UploadIcon />
@@ -841,7 +860,7 @@ function IntraoralesCard({
       {fotoAEliminar && (
         <ConfirmarEliminar
           titulo="¿Quitar esta fotografía?"
-          mensaje="Quedará guardada en la Papelera por si necesitas recuperarla."
+          mensaje={esPendiente(fotoAEliminar) ? MENSAJE_PENDIENTE_DESCARTAR : "Quedará guardada en la Papelera por si necesitas recuperarla."}
           onCancel={() => setFotoAEliminar(null)}
           onConfirm={() => {
             onRemove(fotoAEliminar);
@@ -854,26 +873,62 @@ function IntraoralesCard({
 }
 
 export default function Fotografias({ patientId }: { patientId: string }) {
-  const { clinicUid, fotosPorPaciente, setFotosPaciente, puedeEliminar } = usePatientData();
-  const fotos = fotosPorPaciente[patientId] ?? fotosVacias;
+  const { clinicUid, miUid, setFotosPaciente, puedeEliminar } = usePatientData();
+  // Las del expediente más las que esperan conexión en este dispositivo (marcadas como pendientes).
+  const fotos = useFotosConPendientes(patientId);
 
-  const subirYGuardar = async (
+  /** Sube la foto (o, sin conexión, la deja en la cola de este dispositivo). Devuelve la que ya quedó arriba, para que
+   * quien llama la guarde en el expediente; una pendiente NO se guarda aquí: la cola la agrega cuando ya está subida. */
+  const subir = async (
     carpeta: string,
+    campo: CampoFotoCola,
     file: File,
-    guardar: (foto: FotoPaciente) => void,
-    opciones?: { maxLado?: number }
-  ) => {
+    opciones?: { maxLado?: number; calidad?: number },
+    extra?: Partial<Pick<FotoPaciente, "tipo" | "nota" | "vista">>
+  ): Promise<FotoPaciente | null> => {
     if (!clinicUid) throw new Error("No se pudo identificar la clínica.");
-    const foto = await subirFotoPaciente(clinicUid, patientId, carpeta, file, opciones);
-    guardar(foto);
+    const r = await subirOEncolarFoto({ clinicUid, uid: miUid, patientId, carpeta, campo, file, opciones, extra });
+    return r.pendiente ? null : r.foto;
+  };
+
+  const subirUna = async (carpeta: string, campo: "perfil" | "ineFrente" | "ineReverso", file: File, opciones?: { maxLado?: number }) => {
+    const foto = await subir(carpeta, campo, file, opciones);
+    if (foto) setFotosPaciente(patientId, (prev) => ({ ...prev, [campo]: foto }));
+  };
+
+  const subirVarias = async (
+    carpeta: string,
+    campo: "extraorales" | "intraorales" | "radiografias" | "documentos",
+    files: File[],
+    opciones?: { maxLado?: number; calidad?: number },
+    extra?: Partial<Pick<FotoPaciente, "tipo" | "nota" | "vista">>
+  ) => {
+    const resultados = await Promise.all(files.map((file) => subir(carpeta, campo, file, opciones, extra)));
+    const nuevas = resultados.filter((f): f is FotoPaciente => !!f);
+    if (nuevas.length === 0) return;
+    setFotosPaciente(patientId, (prev) => ({ ...prev, [campo]: [...(prev[campo] ?? []), ...nuevas] }));
+  };
+
+  /** Edita los datos de una foto que todavía espera conexión: el cambio va a la cola, porque aún no está en el expediente. */
+  const editarPendiente = async (foto: FotoPaciente, transformar: (f: FotoPaciente) => FotoPaciente) => {
+    const tarea = (await obtenerTarea(idTareaDeFoto(foto.id))) as TareaFoto | undefined;
+    if (!tarea) return;
+    const { url: _url, ...registro } = transformar({ ...tarea.registro, url: "" });
+    void _url;
+    await actualizarTarea<TareaFoto>(tarea.id, { registro });
   };
 
   /** Quitar una foto ya NO borra el archivo de Storage (antes sí, para
    * siempre): su registro se guarda en la Papelera y, en el mismo batch, se
    * quita del expediente (ver archivarYQuitarFoto). Si la copia no se puede
-   * guardar, la foto se queda donde estaba. */
+   * guardar, la foto se queda donde estaba. Una foto que aún espera conexión
+   * no está en el expediente ni en Storage: solo se descarta de la cola. */
   const quitarFoto = (campo: CampoFoto, foto: FotoPaciente) => {
     if (!clinicUid) return;
+    if (esPendiente(foto)) {
+      void quitarTarea(idTareaDeFoto(foto.id));
+      return;
+    }
     if (!puedeEliminar) {
       alert(MENSAJE_ROL_SIN_PERMISO_ELIMINAR);
       return;
@@ -895,11 +950,7 @@ export default function Fotografias({ patientId }: { patientId: string }) {
           redonda
           foto={fotos.perfil}
           ayuda="JPG o PNG. Se usará como identificación visual del expediente."
-          onUpload={(file) =>
-            subirYGuardar("perfil", file, (foto) =>
-              setFotosPaciente(patientId, (prev) => ({ ...prev, perfil: foto }))
-            , { maxLado: 600 })
-          }
+          onUpload={(file) => subirUna("perfil", "perfil", file, { maxLado: 600 })}
           onRemove={() => {
             if (fotos.perfil) quitarFoto("perfil", fotos.perfil);
           }}
@@ -918,11 +969,7 @@ export default function Fotografias({ patientId }: { patientId: string }) {
             label="Frente"
             foto={fotos.ineFrente}
             ayuda="Foto clara del anverso de la INE."
-            onUpload={(file) =>
-              subirYGuardar("ine", file, (foto) =>
-                setFotosPaciente(patientId, (prev) => ({ ...prev, ineFrente: foto }))
-              )
-            }
+            onUpload={(file) => subirUna("ine", "ineFrente", file)}
             onRemove={() => {
               if (fotos.ineFrente) quitarFoto("ineFrente", fotos.ineFrente);
             }}
@@ -931,11 +978,7 @@ export default function Fotografias({ patientId }: { patientId: string }) {
             label="Reverso"
             foto={fotos.ineReverso}
             ayuda="Foto clara del reverso de la INE."
-            onUpload={(file) =>
-              subirYGuardar("ine", file, (foto) =>
-                setFotosPaciente(patientId, (prev) => ({ ...prev, ineReverso: foto }))
-              )
-            }
+            onUpload={(file) => subirUna("ine", "ineReverso", file)}
             onRemove={() => {
               if (fotos.ineReverso) quitarFoto("ineReverso", fotos.ineReverso);
             }}
@@ -946,75 +989,61 @@ export default function Fotografias({ patientId }: { patientId: string }) {
       <GalleryUploadCard
         title="Fotografías Extraorales"
         fotos={fotos.extraorales}
-        onAdd={async (files) => {
-          const nuevas = await Promise.all(
-            files.map((file) => subirFotoPaciente(clinicUid!, patientId, "extraorales", file))
-          );
-          setFotosPaciente(patientId, (prev) => ({ ...prev, extraorales: [...prev.extraorales, ...nuevas] }));
-        }}
+        onAdd={(files) => subirVarias("extraorales", "extraorales", files)}
         onRemove={(foto) => quitarFoto("extraorales", foto)}
       />
 
       <IntraoralesCard
         fotos={fotos.intraorales}
-        onAdd={async (files, vista) => {
-          if (!clinicUid) throw new Error("No se pudo identificar la clínica.");
-          const nuevas = await Promise.all(
-            files.map(async (file) => ({
-              ...(await subirFotoPaciente(clinicUid, patientId, "intraorales", file, { maxLado: 2000 })),
-              vista,
-            }))
-          );
-          setFotosPaciente(patientId, (prev) => ({ ...prev, intraorales: [...prev.intraorales, ...nuevas] }));
-        }}
-        onAsignar={(foto, vista) =>
+        onAdd={(files, vista) => subirVarias("intraorales", "intraorales", files, { maxLado: 2000 }, { vista })}
+        onAsignar={(foto, vista) => {
+          if (esPendiente(foto)) {
+            void editarPendiente(foto, (f) => conVista(f, vista));
+            return;
+          }
           setFotosPaciente(patientId, (prev) => ({
             ...prev,
             intraorales: prev.intraorales.map((f) => (f.id === foto.id ? conVista(f, vista) : f)),
-          }))
-        }
+          }));
+        }}
         onRemove={(foto) => quitarFoto("intraorales", foto)}
       />
 
       <FotosConDetallesCard
         config={CONFIG_RADIOGRAFIAS}
         fotos={fotos.radiografias ?? []}
-        onAdd={async (files, detalles) => {
-          const nuevas = await Promise.all(
-            files.map(async (file) => {
-              const foto = await subirFotoPaciente(clinicUid!, patientId, "radiografias", file, { maxLado: 2400, calidad: 0.9 });
-              return { ...foto, ...detallesParaGuardar(detalles) };
-            })
-          );
-          setFotosPaciente(patientId, (prev) => ({ ...prev, radiografias: [...(prev.radiografias ?? []), ...nuevas] }));
-        }}
-        onActualizar={(foto, detalles) =>
+        onAdd={(files, detalles) =>
+          subirVarias("radiografias", "radiografias", files, { maxLado: 2400, calidad: 0.9 }, detallesParaGuardar(detalles))
+        }
+        onActualizar={(foto, detalles) => {
+          if (esPendiente(foto)) {
+            void editarPendiente(foto, (f) => conDetallesRadiografia(f, detalles));
+            return;
+          }
           setFotosPaciente(patientId, (prev) => ({
             ...prev,
             radiografias: (prev.radiografias ?? []).map((r) => (r.id === foto.id ? conDetallesRadiografia(r, detalles) : r)),
-          }))
-        }
+          }));
+        }}
         onRemove={(foto) => quitarFoto("radiografias", foto)}
       />
 
       <FotosConDetallesCard
         config={CONFIG_DOCUMENTOS}
         fotos={fotos.documentos ?? []}
-        onAdd={async (files, detalles) => {
-          const nuevas = await Promise.all(
-            files.map(async (file) => {
-              const foto = await subirFotoPaciente(clinicUid!, patientId, "documentos", file, { maxLado: 2400, calidad: 0.9 });
-              return { ...foto, ...detallesDocumentoParaGuardar(detalles) };
-            })
-          );
-          setFotosPaciente(patientId, (prev) => ({ ...prev, documentos: [...(prev.documentos ?? []), ...nuevas] }));
-        }}
-        onActualizar={(foto, detalles) =>
+        onAdd={(files, detalles) =>
+          subirVarias("documentos", "documentos", files, { maxLado: 2400, calidad: 0.9 }, detallesDocumentoParaGuardar(detalles))
+        }
+        onActualizar={(foto, detalles) => {
+          if (esPendiente(foto)) {
+            void editarPendiente(foto, (f) => conDetallesDocumento(f, detalles));
+            return;
+          }
           setFotosPaciente(patientId, (prev) => ({
             ...prev,
             documentos: (prev.documentos ?? []).map((d) => (d.id === foto.id ? conDetallesDocumento(d, detalles) : d)),
-          }))
-        }
+          }));
+        }}
         onRemove={(foto) => quitarFoto("documentos", foto)}
       />
     </div>

@@ -18,6 +18,8 @@ import FirmaCanvas from "@/components/FirmaCanvas";
 import ReciboPagoPanel from "@/components/ReciboPagoPanel";
 import RegistrarDevolucionDialog from "@/components/RegistrarDevolucionDialog";
 import { calcularDisponibleDevolucion, resumenDesdeDevoluciones } from "@/lib/devolucionesPago";
+import { useColaDeEstaCuenta } from "@/lib/useColaSinConexion";
+import type { TareaDevolucion } from "@/lib/colaSinConexionPuro";
 import { fechaPagoAIso } from "@/lib/metas";
 import { medicoPredeterminadoParaPago } from "@/lib/medicoDelPago";
 import { formaPagoHabitual } from "@/lib/formaPagoHabitual";
@@ -1536,7 +1538,13 @@ export default function Pagos({
   devoluciones: DevolucionPago[];
   setPagos: Dispatch<SetStateAction<Pago[]>>;
 }) {
-  const { userEmail, setPagosEliminados, setPagosRealizados, puedeVerFinanzas, cashbackConfig, cashbackMovimientos, setCashbackMovimientos, saldoCashbackDe } = usePatientData();
+  const { userEmail, setPagosEliminados, setPagosRealizados, puedeVerFinanzas, cashbackConfig, cashbackMovimientos, setCashbackMovimientos, saldoCashbackDe, clinicUid, miUid } = usePatientData();
+  // Devoluciones de este paciente guardadas en este dispositivo que esperan conexión: se muestran bajo su pago, marcadas
+  // como pendientes. NO entran al saldo ni a los totales hasta que el servidor las confirma.
+  const { tareas: tareasDeCola } = useColaDeEstaCuenta(clinicUid, miUid);
+  const devolucionesPendientes = tareasDeCola.filter(
+    (t): t is TareaDevolucion => t.tipo === "devolucion" && t.estado === "pendiente" && t.patientId === patientId
+  );
   const [formaPagoInicial, setFormaPagoInicial] = useState<string | undefined>(undefined);
   const [avisoOtorgado, setAvisoOtorgado] = useState("");
   // Dos dispositivos pueden cobrar lo mismo a la vez (o uno sin internet): se señala para que una persona decida.
@@ -1953,6 +1961,25 @@ export default function Pagos({
                     <td />
                   </tr>
                 ))}
+                {devolucionesPendientes
+                  .filter((t) => t.input.pagoOrigenId === pago.id && !devolucionesDelPago.some((d) => d.id === t.devolucionId))
+                  .map((t) => (
+                    <tr key={t.id} data-devolucion-pendiente={t.devolucionId} className="border-b border-edge/5 bg-warning/10 last:border-0">
+                      <td className="px-6 py-2 pl-10 text-xs text-ink/50 whitespace-nowrap">
+                        {new Date(t.creadoEn).toLocaleDateString("es-MX")}
+                      </td>
+                      <td colSpan={6} className="px-6 py-2 text-xs text-ink/80">
+                        ↳ <span className="rounded-full bg-warning/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-warning">Pendiente de confirmar</span>{" "}
+                        {t.input.tipo === "total" ? "Devolución total" : "Devolución parcial"}
+                        <span className="mt-0.5 block text-[11px] text-ink/60">
+                          Se guardó en este dispositivo y aún no llega al servidor: no mueve el saldo ni el corte de caja. No
+                          entregues el dinero hasta que aparezca confirmada.
+                        </span>
+                      </td>
+                      <td className="px-6 py-2 text-right text-xs font-semibold text-warning">−{formatCurrency(t.input.monto)}</td>
+                      <td />
+                    </tr>
+                  ))}
                 </Fragment>
                 );
               })}

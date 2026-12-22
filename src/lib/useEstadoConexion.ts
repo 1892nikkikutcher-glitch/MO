@@ -76,3 +76,9 @@ const servidor = () => ESTADO_INICIAL;
 export function useEstadoConexion(): EstadoConexion {
   return useSyncExternalStore(suscribir, instantanea, servidor);
 }
+
+/** ¿Hay conexión ahora? Para decisiones puntuales fuera de React (por ejemplo, subir o guardar en la cola). */
+export function enLineaAhora(): boolean {
+  if (typeof window === "undefined") return true;
+  return obtenerFabrica().getSnapshot().enLinea;
+}

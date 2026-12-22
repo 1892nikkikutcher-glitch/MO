@@ -202,6 +202,6 @@ export function textoSinConexion(e: EstadoConexion, ahoraMs: number): { titulo: 
     : "Lo que ves es lo último que se cargó; puedes registrar pagos, citas y notas y se sincronizan solos al volver la señal.";
   return {
     titulo,
-    detalle: `${detalle} Devoluciones, fotos, firmas y MO Conecta necesitan conexión.`,
+    detalle: `${detalle} Las devoluciones y las fotos quedan como pendientes hasta que haya conexión; las firmas y MO Conecta sí la necesitan.`,
   };
 }

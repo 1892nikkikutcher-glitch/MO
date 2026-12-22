@@ -51,6 +51,36 @@ function conTimeout<T>(promesa: Promise<T>, ms: number, mensaje: string): Promis
   ]);
 }
 
+/** La foto ya reescalada y con el registro que tendrá en el expediente (menos la dirección de descarga, que solo se
+ * conoce al subirla). Separado de la subida para poder guardar el archivo en la cola si no hay conexión. */
+export async function prepararFotoPaciente(
+  clinicUid: string,
+  patientId: string,
+  carpeta: string,
+  file: File,
+  opciones?: { maxLado?: number; calidad?: number }
+): Promise<{ blob: Blob; registro: Omit<FotoPaciente, "url"> }> {
+  const blob = await reescalarImagen(file, opciones?.maxLado, opciones?.calidad);
+  const nombreArchivo = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+  const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/fotos/${carpeta}/${nombreArchivo}`;
+  return {
+    blob,
+    registro: { id: nombreArchivo, path, name: file.name, fecha: new Date().toISOString() },
+  };
+}
+
+/** Sube una foto ya preparada a Storage y devuelve el registro completo, listo para el expediente. */
+export async function subirFotoPreparada(blob: Blob, registro: Omit<FotoPaciente, "url">): Promise<FotoPaciente> {
+  const storageRef = ref(storage, registro.path);
+  await conTimeout(
+    uploadBytes(storageRef, blob, { contentType: "image/jpeg" }),
+    20000,
+    "No se pudo subir la foto (tardó demasiado). Verifica tu conexión — si el problema sigue, es posible que Firebase Storage todavía no esté activado en la cuenta."
+  );
+  const url = await getDownloadURL(storageRef);
+  return { ...registro, url };
+}
+
 /** Sube una foto de paciente a Storage (reescalada) y devuelve el registro
  * listo para guardar en Firestore. `carpeta` agrupa por tipo (ej. "perfil",
  * "extraorales", "intraorales", "ine") dentro del árbol del paciente. */
@@ -61,23 +91,8 @@ export async function subirFotoPaciente(
   file: File,
   opciones?: { maxLado?: number; calidad?: number }
 ): Promise<FotoPaciente> {
-  const blob = await reescalarImagen(file, opciones?.maxLado, opciones?.calidad);
-  const nombreArchivo = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
-  const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/fotos/${carpeta}/${nombreArchivo}`;
-  const storageRef = ref(storage, path);
-  await conTimeout(
-    uploadBytes(storageRef, blob, { contentType: "image/jpeg" }),
-    20000,
-    "No se pudo subir la foto (tardó demasiado). Verifica tu conexión — si el problema sigue, es posible que Firebase Storage todavía no esté activado en la cuenta."
-  );
-  const url = await getDownloadURL(storageRef);
-  return {
-    id: nombreArchivo,
-    url,
-    path,
-    name: file.name,
-    fecha: new Date().toISOString(),
-  };
+  const { blob, registro } = await prepararFotoPaciente(clinicUid, patientId, carpeta, file, opciones);
+  return subirFotoPreparada(blob, registro);
 }
 
 /** Borra el archivo del Storage — si ya no existe (ej. doble clic) no

@@ -13,6 +13,8 @@ import { auth } from "@/lib/firebase";
 import Dashboard from "@/components/Dashboard";
 import ConfirmarCierreSesion from "@/components/ConfirmarCierreSesion";
 import { probarEscriturasPendientes } from "@/lib/escriturasPendientes";
+import { leerCola } from "@/lib/colaSinConexion";
+import { resumirCola, textoDePendientes } from "@/lib/colaSinConexionPuro";
 import AvisoCorreoSugerido from "@/components/AvisoCorreoSugerido";
 import { sugerirCorreo } from "@/lib/correoSugerencia";
 import { CAMPANA_ANIO_GRATIS, REFERIDOS } from "@/lib/planesConfig";
@@ -36,6 +38,7 @@ export default function Home() {
   const [user, setUser] = useState<User | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const [confirmarSalida, setConfirmarSalida] = useState(false);
+  const [pendientesDeCola, setPendientesDeCola] = useState("");
   // Campaña "Año gratis": lugares que quedan (null = aún no se sabe o no se pudo consultar: no se muestra nada).
   const [lugares, setLugares] = useState<number | null>(null);
   const [llegoPorInvitacion, setLlegoPorInvitacion] = useState(false);
@@ -208,12 +211,16 @@ export default function Home() {
           userEmail={user.email ?? ""}
           onLogout={async () => {
             // Con cambios que aún no llegan al servidor se pregunta antes: ver ConfirmarCierreSesion.
-            if (await probarEscriturasPendientes()) setConfirmarSalida(true);
+            // También lo que espera en la cola de este dispositivo (devoluciones por confirmar, fotos por subir).
+            const enCola = textoDePendientes(resumirCola(leerCola().filter((t) => t.uid === user.uid)));
+            setPendientesDeCola(enCola);
+            if (enCola || (await probarEscriturasPendientes())) setConfirmarSalida(true);
             else cerrarSesion();
           }}
         />
         {confirmarSalida && (
           <ConfirmarCierreSesion
+            pendientesDeCola={pendientesDeCola}
             onSeguir={() => setConfirmarSalida(false)}
             onCerrar={() => {
               setConfirmarSalida(false);

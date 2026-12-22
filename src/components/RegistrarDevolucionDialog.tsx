@@ -18,7 +18,10 @@ import { generarComprobanteDevolucionPdf } from "@/lib/generarComprobanteDevoluc
 import { abrirVentanaPreviaWhatsapp, enviarPdfPorWhatsapp } from "@/lib/enviarPdfWhatsapp";
 import AbrirWhatsAppPrompt from "@/components/AbrirWhatsAppPrompt";
 import { manejarCambioNombre, slugify } from "@/lib/textoNombre";
-import { MOTIVO_REQUIERE_CONEXION, useEnLinea } from "@/lib/useEnLinea";
+import { useEnLinea } from "@/lib/useEnLinea";
+import { enLineaAhora } from "@/lib/useEstadoConexion";
+import { clasificarErrorDeCola, devolucionesPendientesComoCompletadas } from "@/lib/colaSinConexionPuro";
+import { useColaDeEstaCuenta } from "@/lib/useColaSinConexion";
 import {
   formatCurrency,
   motivoDevolucionOptions,
@@ -39,7 +42,7 @@ import {
 const inputClass =
   "w-full rounded-lg border border-edge/10 bg-field px-3 py-2 text-sm text-ink outline-none focus:border-accent/60";
 
-type PasoDevolucion = "seleccion-pago" | "detalle" | "metodo" | "confirmar" | "firma" | "comprobante";
+type PasoDevolucion = "seleccion-pago" | "detalle" | "metodo" | "confirmar" | "pendiente" | "firma" | "comprobante";
 
 type ItemUI = { seleccionado: boolean; monto: string; efecto: EfectoTratamiento | "" };
 
@@ -90,13 +93,22 @@ export default function RegistrarDevolucionDialog({
     devolucionesPorPaciente,
     presupuestosPorPaciente,
     registrarDevolucion,
+    encolarDevolucion,
+    miUid,
     reconciliarSaldoPendiente,
     agregarFirmaRecepcionDevolucion,
     perfilDoctor,
     clinicInfo,
     userEmail,
   } = usePatientData();
-  const devoluciones = devolucionesPorPaciente[patientId] ?? [];
+  // Las devoluciones de este paciente que esperan conexión en ESTE dispositivo cuentan como ya devueltas para calcular lo
+  // disponible: así no se puede devolver dos veces el mismo dinero mientras la primera no se confirma.
+  const { tareas: tareasDeCola } = useColaDeEstaCuenta(clinicUid, miUid);
+  const devolucionesDelServidor = devolucionesPorPaciente[patientId] ?? [];
+  const devoluciones = [
+    ...devolucionesDelServidor,
+    ...devolucionesPendientesComoCompletadas(tareasDeCola, patientId).filter((p) => !devolucionesDelServidor.some((d) => d.id === p.id)),
+  ];
 
   const [paso, setPaso] = useState<PasoDevolucion>(pagoPreseleccionado ? "detalle" : "seleccion-pago");
   const [pago, setPago] = useState<Pago | null>(pagoPreseleccionado ?? null);
@@ -277,16 +289,38 @@ export default function RegistrarDevolucionDialog({
     }
   };
 
+  /** Sin conexión (o si la señal se cae justo al confirmar): la devolución se guarda en este dispositivo como PENDIENTE.
+   * No mueve saldo ni corte de caja hasta que el servidor la confirme — por eso no hay firma ni comprobante todavía. */
+  const guardarComoPendiente = async () => {
+    if (!input) return;
+    await encolarDevolucion(devolucionId, input, patientName);
+    setPaso("pendiente");
+  };
+
   const handleConfirmar = async () => {
     if (!pago || !input || !validacion?.valido || guardando) return;
     setGuardando(true);
     setErrorGuardar("");
     try {
+      if (!enLineaAhora()) {
+        await guardarComoPendiente();
+        return;
+      }
       const { devolucion, saldoSincronizado: sinc } = await registrarDevolucion(devolucionId, input, patientName);
       setDevolucionCompletada(devolucion);
       setSaldoSincronizado(sinc);
       setPaso(metodo === "efectivo" ? "firma" : "comprobante");
     } catch (err) {
+      if (clasificarErrorDeCola(err) === "red") {
+        // La respuesta pudo perderse con la transacción ya hecha: no importa, la cola reintenta con este mismo id y el
+        // servidor reconoce que ya existe (ver completarDevolucion).
+        try {
+          await guardarComoPendiente();
+          return;
+        } catch {
+          // Si ni siquiera se pudo guardar aquí, se muestra el error de siempre.
+        }
+      }
       setErrorGuardar(err instanceof Error ? err.message : "No se pudo completar la devolución. Verifica tu conexión e intenta de nuevo.");
     } finally {
       setGuardando(false);
@@ -692,19 +726,42 @@ export default function RegistrarDevolucionDialog({
               </button>
               <button
                 onClick={handleConfirmar}
-                disabled={!validacion?.valido || guardando || !enLinea}
-                title={enLinea ? undefined : MOTIVO_REQUIERE_CONEXION}
+                disabled={!validacion?.valido || guardando}
                 className="flex-1 rounded-lg border border-danger/60 bg-danger/20 py-2.5 text-sm font-semibold text-danger transition-opacity hover:bg-danger/30 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {guardando ? "Completando…" : "Completar devolución"}
+                {guardando ? "Guardando…" : enLinea ? "Completar devolución" : "Guardar como pendiente"}
               </button>
             </div>
             {!enLinea && (
-              <p role="status" className="mt-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-ink/80">
-                Sin conexión: la devolución se confirma en el servidor para que el saldo y el corte de caja queden bien. Espera
-                a que regrese la señal y no entregues el dinero hasta que aparezca como completada.
+              <p role="status" data-aviso="devolucion-sin-conexion" className="mt-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-ink/80">
+                Sin conexión: la devolución se guarda como <strong>pendiente</strong> en este dispositivo y se confirma en el
+                servidor cuando regrese la señal. Mientras tanto no mueve el saldo del paciente ni el corte de caja.{" "}
+                <strong>No entregues el dinero hasta que aparezca confirmada.</strong>
               </p>
             )}
+          </div>
+        )}
+
+        {paso === "pendiente" && (
+          <div className="space-y-4" data-paso="devolucion-pendiente">
+            <div className="flex items-center gap-2 text-warning">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-warning/15 text-lg">⏳</span>
+              <span className="text-sm font-semibold">Devolución guardada como pendiente</span>
+            </div>
+            <div className="rounded-lg border border-edge/10 bg-inset px-3 py-2 text-sm">
+              <div className="flex justify-between"><span className="text-ink/50">Monto</span><span className="font-semibold text-danger">{formatCurrency(montoTotal)}</span></div>
+              <div className="flex justify-between"><span className="text-ink/50">Paciente</span><span className="text-ink">{patientName}</span></div>
+              <div className="flex justify-between"><span className="text-ink/50">Método</span><span className="text-ink">{metodo ? metodoDevolucionLabel[metodo] : "—"}</span></div>
+            </div>
+            <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-ink/80">
+              Todavía <strong>no está confirmada</strong>: no se ha movido el saldo del paciente ni el corte de caja.{" "}
+              <strong>No entregues el dinero hasta que aparezca confirmada.</strong> En cuanto regrese la conexión MO la envía
+              sola y te avisa arriba; si el servidor la rechaza (por ejemplo, porque ese pago ya se devolvió desde otro
+              dispositivo), también te lo dirá ahí.
+            </p>
+            <button onClick={onClose} className="w-full rounded-lg border border-accent/60 bg-accent/15 py-2.5 text-sm font-semibold text-accent hover:bg-accent/25">
+              Entendido
+            </button>
           </div>
         )}
 

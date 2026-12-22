@@ -13,6 +13,7 @@ import { categoriaSugerenciaOptions, diasRestantesDePrueba, DURACION_PRUEBA_DIAS
 import { anioGratisVigente, diasRestantesAnioGratis, tieneAccesoSinPagar } from "@/lib/anioGratis";
 import AvisoSincronizacion from "@/components/AvisoSincronizacion";
 import AvisoRelojDesfasado from "@/components/AvisoRelojDesfasado";
+import AvisoColaPendientes from "@/components/AvisoColaPendientes";
 import PrecargaSinConexion from "@/components/PrecargaSinConexion";
 import GestorAnioGratis from "@/components/GestorAnioGratis";
 import { INICIO_DEL_COBRO, MO_ES_GRATIS, REFERIDOS } from "@/lib/planesConfig";
@@ -1268,6 +1269,7 @@ export default function Dashboard({
       <MoConectaProvider uid={uid}>
         <AvisoSincronizacion />
         <AvisoRelojDesfasado />
+        <AvisoColaPendientes />
         <PrecargaSinConexion />
         <GestorAnioGratis />
         <AvisoConfidencialidad onListo={() => setAvisoListo(true)} />

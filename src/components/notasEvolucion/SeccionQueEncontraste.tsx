@@ -3,8 +3,9 @@
 import { useState } from "react";
 import Odontograma from "@/components/pages/Odontograma";
 import { usePatientData } from "@/context/PatientDataContext";
-import { subirFotoPaciente } from "@/lib/fotosPaciente";
-import type { FotoPaciente } from "@/lib/patientData";
+import { subirOEncolarFoto } from "@/lib/fotosSinConexion";
+import { useFotosConPendientes } from "@/lib/useFotosConPendientes";
+import type { FotoVisible } from "@/lib/colaSinConexionPuro";
 import { Chip, botonSecundario, inputClass, labelClass } from "./NotaUI";
 import {
   chipsHallazgos,
@@ -45,7 +46,8 @@ export default function SeccionQueEncontraste({
   onBlurTexto?: () => void;
 }) {
   const [mostrarSignosVitales, setMostrarSignosVitales] = useState(!!valor.signosVitales);
-  const { clinicUid, fotosPorPaciente, setFotosPaciente } = usePatientData();
+  const { clinicUid, miUid, setFotosPaciente } = usePatientData();
+  const fotosConPendientes = useFotosConPendientes(patientId);
   const [subiendoFoto, setSubiendoFoto] = useState(false);
   const [errorFoto, setErrorFoto] = useState("");
 
@@ -56,19 +58,25 @@ export default function SeccionQueEncontraste({
   // Las fotos en sí viven en fotosPorPaciente (mismo documento que
   // Fotografías, carpeta "notasEvolucion") — la nota solo guarda IDs
   // (fotosVinculadasIds), nunca duplica el archivo ni su registro.
-  const fotosDelPaciente = fotosPorPaciente[patientId]?.notasEvolucion ?? [];
+  // Incluye las que esperan conexión en este dispositivo (marcadas `pendiente`).
+  const fotosDelPaciente = fotosConPendientes.notasEvolucion ?? [];
   const fotosAdjuntas = (valor.fotosVinculadasIds ?? [])
     .map((id) => fotosDelPaciente.find((f) => f.id === id))
-    .filter((f): f is FotoPaciente => !!f);
+    .filter((f): f is FotoVisible => !!f);
 
   const agregarFoto = async (file: File) => {
     if (!clinicUid) return;
     setSubiendoFoto(true);
     setErrorFoto("");
     try {
-      const foto = await subirFotoPaciente(clinicUid, patientId, "notasEvolucion", file);
-      setFotosPaciente(patientId, (prev) => ({ ...prev, notasEvolucion: [...(prev.notasEvolucion ?? []), foto] }));
-      set("fotosVinculadasIds", [...(valor.fotosVinculadasIds ?? []), foto.id], { inmediato: true });
+      // Sin conexión la foto espera en este dispositivo y se agrega al expediente sola cuando ya está subida; la nota la
+      // vincula desde ahora por su id.
+      const r = await subirOEncolarFoto({ clinicUid, uid: miUid, patientId, carpeta: "notasEvolucion", campo: "notasEvolucion", file });
+      if (!r.pendiente) {
+        const foto = r.foto;
+        setFotosPaciente(patientId, (prev) => ({ ...prev, notasEvolucion: [...(prev.notasEvolucion ?? []), foto] }));
+      }
+      set("fotosVinculadasIds", [...(valor.fotosVinculadasIds ?? []), r.foto.id], { inmediato: true });
     } catch (err) {
       setErrorFoto(err instanceof Error ? err.message : "No se pudo subir la foto.");
     } finally {
@@ -153,6 +161,11 @@ export default function SeccionQueEncontraste({
               <div key={foto.id} className="relative">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={foto.url} alt={foto.name} className="h-20 w-20 rounded-lg border border-edge/15 object-cover" />
+                {foto.pendiente && (
+                  <span data-foto-pendiente className="absolute inset-x-0 bottom-0 rounded-b-lg bg-warning px-1 py-0.5 text-center text-[9px] font-semibold text-black">
+                    ⏳ Por subir
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() => quitarFotoDeLaNota(foto.id)}

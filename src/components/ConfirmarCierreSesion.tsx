@@ -4,9 +4,12 @@
  * sesión no los borra del dispositivo, pero mientras no se vuelva a entrar con esta misma cuenta y con conexión, no
  * existen para los demás dispositivos (recepción, doctor, celular). */
 export default function ConfirmarCierreSesion({
+  pendientesDeCola,
   onSeguir,
   onCerrar,
 }: {
+  /** Lo que espera en la cola de este dispositivo, en texto ("1 devolución por confirmar · 2 fotos por subir"); vacío si nada. */
+  pendientesDeCola?: string;
   onSeguir: () => void;
   onCerrar: () => void;
 }) {
@@ -19,6 +22,12 @@ export default function ConfirmarCierreSesion({
           guardado aquí y se envía cuando vuelvas a entrar con esta misma cuenta y con conexión; mientras tanto, los demás
           dispositivos no lo verán.
         </p>
+        {pendientesDeCola && (
+          <p data-cierre="cola" className="mt-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-ink/80">
+            Además tienes <strong>{pendientesDeCola}</strong>. Se envían solas cuando vuelvas a entrar con esta cuenta y con
+            conexión; si es una devolución, no entregues el dinero hasta que aparezca confirmada.
+          </p>
+        )}
         <button
           onClick={onSeguir}
           className="mt-5 w-full rounded-lg bg-accent py-2.5 text-sm font-semibold text-black transition-opacity hover:opacity-90"
