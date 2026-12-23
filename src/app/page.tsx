@@ -15,6 +15,15 @@ import ConfirmarCierreSesion from "@/components/ConfirmarCierreSesion";
 import { probarEscriturasPendientes } from "@/lib/escriturasPendientes";
 import { leerCola } from "@/lib/colaSinConexion";
 import { resumirCola, textoDePendientes } from "@/lib/colaSinConexionPuro";
+import { enLineaAhora } from "@/lib/useEstadoConexion";
+import { AVISO_PENDIENTES_EN_DISPOSITIVO, decidirLimpieza } from "@/lib/limpiezaAlSalirPuro";
+import {
+  cerrarSesionConservandoPendientes,
+  clavesActualesDeAlmacenamiento,
+  hayPendientesDeOtraSesion,
+  limpiarDatosDelDispositivo,
+  marcarPendientesAlSalir,
+} from "@/lib/limpiezaAlSalir";
 import AvisoCorreoSugerido from "@/components/AvisoCorreoSugerido";
 import { sugerirCorreo } from "@/lib/correoSugerencia";
 import { CAMPANA_ANIO_GRATIS, REFERIDOS } from "@/lib/planesConfig";
@@ -39,6 +48,12 @@ export default function Home() {
   const [checkingSession, setCheckingSession] = useState(true);
   const [confirmarSalida, setConfirmarSalida] = useState(false);
   const [pendientesDeCola, setPendientesDeCola] = useState("");
+  const [hayPendientesAlSalir, setHayPendientesAlSalir] = useState(true);
+  const [sinConexionAlSalir, setSinConexionAlSalir] = useState(false);
+  // Mientras se borran los datos de este dispositivo tras cerrar sesión (la página se recarga al terminar).
+  const [limpiando, setLimpiando] = useState(false);
+  // Cambios sin enviar que dejó una sesión anterior en este dispositivo (se avisa en la pantalla de entrada).
+  const [pendientesDeSesionAnterior, setPendientesDeSesionAnterior] = useState(false);
   // Campaña "Año gratis": lugares que quedan (null = aún no se sabe o no se pudo consultar: no se muestra nada).
   const [lugares, setLugares] = useState<number | null>(null);
   const [llegoPorInvitacion, setLlegoPorInvitacion] = useState(false);
@@ -77,6 +92,7 @@ export default function Home() {
     const unsubscribe = onAuthStateChanged(auth, (u) => {
       setUser(u);
       setCheckingSession(false);
+      if (!u) setPendientesDeSesionAnterior(hayPendientesDeOtraSesion());
     });
     return unsubscribe;
   }, []);
@@ -192,12 +208,49 @@ export default function Home() {
     }
   };
 
-  const cerrarSesion = () => {
-    auth.signOut();
+  /** Lo que de esta cuenta sigue sin llegar al servidor: la cola del dispositivo y las escrituras de Firestore. */
+  const evaluarPendientes = async (uid: string) => {
+    const resumen = resumirCola(leerCola().filter((t) => t.uid === uid));
+    const enCola = textoDePendientes(resumen);
+    const escrituras = enCola ? true : await probarEscriturasPendientes();
+    return { enCola, escrituras, tareasSinEnviar: resumen.sinEnviar };
+  };
+
+  /** Cierra la sesión. Sin nada por enviar, además borra los datos de pacientes que el modo sin conexión dejó en el
+   * dispositivo (caché de Firestore, membresía recordada) y recarga; con pendientes no borra nada y deja una marca para
+   * que otra cuenta no destruya esos cambios. Ver limpiezaAlSalirPuro.ts. */
+  const cerrarSesion = async () => {
+    if (!user) return;
+    const uid = user.uid;
+    const pendientes = await evaluarPendientes(uid);
+    const decision = decidirLimpieza({
+      uid,
+      escriturasPendientes: pendientes.escrituras,
+      tareasSinEnviar: pendientes.tareasSinEnviar,
+      clavesDeAlmacenamiento: clavesActualesDeAlmacenamiento(),
+    });
     setEmail("");
     setPassword("");
     switchView("login");
+    if (!decision.limpiar) {
+      // Por "otra-cuenta" no hay nada propio por enviar: no se deja marca, solo se respeta la de la otra cuenta.
+      if (decision.razon !== "otra-cuenta") marcarPendientesAlSalir(uid);
+      await cerrarSesionConservandoPendientes(() => auth.signOut());
+      return;
+    }
+    setLimpiando(true);
+    await auth.signOut();
+    await limpiarDatosDelDispositivo(uid);
+    window.location.assign("/");
   };
+
+  if (limpiando) {
+    return (
+      <main className="bg-app flex min-h-screen items-center justify-center px-4 text-center" data-estado="limpiando-dispositivo">
+        <p className="text-sm text-ink/70">Cerrando sesión y borrando de este dispositivo los datos de pacientes…</p>
+      </main>
+    );
+  }
 
   if (checkingSession) {
     return <main className="bg-app flex min-h-screen items-center justify-center" />;
@@ -210,21 +263,27 @@ export default function Home() {
           uid={user.uid}
           userEmail={user.email ?? ""}
           onLogout={async () => {
-            // Con cambios que aún no llegan al servidor se pregunta antes: ver ConfirmarCierreSesion.
-            // También lo que espera en la cola de este dispositivo (devoluciones por confirmar, fotos por subir).
-            const enCola = textoDePendientes(resumirCola(leerCola().filter((t) => t.uid === user.uid)));
-            setPendientesDeCola(enCola);
-            if (enCola || (await probarEscriturasPendientes())) setConfirmarSalida(true);
-            else cerrarSesion();
+            // Con cambios que aún no llegan al servidor, o sin conexión (no se podría volver a entrar), se pregunta
+            // antes: ver ConfirmarCierreSesion. Lo que espera en la cola del dispositivo también cuenta.
+            const pendientes = await evaluarPendientes(user.uid);
+            const sinConexion = !enLineaAhora();
+            const hayPendientes = pendientes.escrituras;
+            setPendientesDeCola(pendientes.enCola);
+            setHayPendientesAlSalir(hayPendientes);
+            setSinConexionAlSalir(sinConexion);
+            if (hayPendientes || sinConexion) setConfirmarSalida(true);
+            else void cerrarSesion();
           }}
         />
         {confirmarSalida && (
           <ConfirmarCierreSesion
             pendientesDeCola={pendientesDeCola}
+            hayPendientes={hayPendientesAlSalir}
+            sinConexion={sinConexionAlSalir}
             onSeguir={() => setConfirmarSalida(false)}
             onCerrar={() => {
               setConfirmarSalida(false);
-              cerrarSesion();
+              void cerrarSesion();
             }}
           />
         )}
@@ -249,6 +308,16 @@ export default function Home() {
       <p className="mt-2 text-lg font-medium uppercase tracking-widest text-ink/50">
         Salud Bucal Universal
       </p>
+
+      {pendientesDeSesionAnterior && view === "login" && (
+        <p
+          role="status"
+          data-aviso="pendientes-sesion-anterior"
+          className="mt-6 w-full max-w-md rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-center text-xs text-ink/80"
+        >
+          {AVISO_PENDIENTES_EN_DISPOSITIVO}
+        </p>
+      )}
 
       {hayPromocion && lugares !== null && (
         <section

@@ -14,6 +14,7 @@ import { anioGratisVigente, diasRestantesAnioGratis, tieneAccesoSinPagar } from 
 import AvisoSincronizacion from "@/components/AvisoSincronizacion";
 import AvisoRelojDesfasado from "@/components/AvisoRelojDesfasado";
 import AvisoColaPendientes from "@/components/AvisoColaPendientes";
+import RetirarMarcaDePendientes from "@/components/RetirarMarcaDePendientes";
 import PrecargaSinConexion from "@/components/PrecargaSinConexion";
 import GestorAnioGratis from "@/components/GestorAnioGratis";
 import { INICIO_DEL_COBRO, MO_ES_GRATIS, REFERIDOS } from "@/lib/planesConfig";
@@ -1270,6 +1271,7 @@ export default function Dashboard({
         <AvisoSincronizacion />
         <AvisoRelojDesfasado />
         <AvisoColaPendientes />
+        <RetirarMarcaDePendientes uid={uid} />
         <PrecargaSinConexion />
         <GestorAnioGratis />
         <AvisoConfidencialidad onListo={() => setAvisoListo(true)} />
