@@ -354,6 +354,19 @@ export const navItems = [
     ),
   },
   {
+    id: "sin-conexion",
+    label: "Sin conexión",
+    icon: (
+      <path
+        d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0M12 19h.01"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    ),
+  },
+  {
     id: "planes",
     label: "Mi suscripción MO",
     // Con MO gratis (planesConfig.ts) el menú lleva un candado: la hoja de planes

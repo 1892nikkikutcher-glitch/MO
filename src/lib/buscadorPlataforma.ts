@@ -75,6 +75,7 @@ export const PALABRAS_CLAVE: Record<string, string> = {
   "campanas-salud": "campanas de salud jornadas brigadas revisiones gratuitas prevencion comunidad escuelas",
   inventario: "inventario existencias instrumental material equipo muebles consumibles insumos almacen stock",
   contrasena: "cambiar contrasena seguridad clave acceso",
+  "sin-conexion": "sin conexion internet offline modo avion senal wifi celular instalar app trabajar sincronizar",
   planes: "planes plan suscripcion mi suscripcion pago prueba precio",
 };
 

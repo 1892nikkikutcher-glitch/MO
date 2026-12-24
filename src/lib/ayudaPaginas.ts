@@ -226,6 +226,15 @@ export const ayudaPaginas: Record<string, AyudaPagina> = {
       "La bandeja de sugerencias junta lo que cada clínica envía desde su botón \"Enviar sugerencia\" del menú lateral.",
     ],
   },
+  "sin-conexion": {
+    titulo: "Sin conexión",
+    resumen: "Enciende en este aparato el modo para trabajar cuando se va el internet, y revisa que haya quedado listo.",
+    puntos: [
+      "El ajuste es por dispositivo: enciéndelo en cada teléfono o computadora del consultorio donde lo quieras.",
+      "Antes de confiar en él, haz la prueba con modo avión que se describe en la pantalla.",
+      "Sin internet, las devoluciones y las fotos quedan pendientes hasta que regrese; las firmas y MO Conecta sí la necesitan.",
+    ],
+  },
   "administracion-colaboradores": {
     titulo: "Administración — Colaboradores",
     resumen: "Invita a otras personas a tu clínica y controla qué pueden ver o hacer (ej. si tienen acceso a finanzas).",

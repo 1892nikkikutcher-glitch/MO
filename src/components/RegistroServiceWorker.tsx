@@ -8,6 +8,7 @@ import {
   decidirServiceWorker,
   direccionSinParametro,
 } from "@/lib/modoSinConexion";
+import { useCambioDeModoSinConexion } from "@/lib/useCambioDeModoSinConexion";
 
 /** Evento que Chrome (Android) lanza cuando MO se puede instalar en la pantalla de inicio. */
 interface EventoInstalar extends Event {
@@ -50,6 +51,8 @@ export default function RegistroServiceWorker() {
   const [esperando, setEsperando] = useState<ServiceWorker | null>(null);
   const [instalar, setInstalar] = useState<EventoInstalar | null>(null);
   const pidioActualizar = useRef(false);
+  // Sube cuando se enciende o apaga desde la pantalla «Sin conexión»: el efecto se repite sin recargar.
+  const vuelta = useCambioDeModoSinConexion();
 
   useEffect(() => {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
@@ -99,6 +102,11 @@ export default function RegistroServiceWorker() {
           if (document.visibilityState === "visible") buscar();
         };
         document.addEventListener("visibilitychange", alVolver);
+        // Si el service worker ya estaba activo pero no hay nada guardado, se le pide que guarde de nuevo.
+        void navigator.serviceWorker.ready.then(async (listo) => {
+          if (cancelado || (await caches.match("/", { cacheName: "mo-paginas" }))) return;
+          listo.active?.postMessage({ type: "PRECACHEAR" });
+        });
         // Pide que el navegador NO borre lo guardado cuando falte espacio (Chrome lo concede a apps instaladas).
         void navigator.storage?.persist?.().catch(() => undefined);
       })
@@ -127,7 +135,7 @@ export default function RegistroServiceWorker() {
       window.removeEventListener("beforeinstallprompt", alOfrecerInstalar);
       window.removeEventListener("appinstalled", alInstalar);
     };
-  }, []);
+  }, [vuelta]);
 
   function actualizar() {
     if (!esperando) return;

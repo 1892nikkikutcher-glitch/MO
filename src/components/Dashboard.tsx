@@ -52,6 +52,7 @@ import LaboratorioDental from "./pages/LaboratorioDental";
 import ProximamenteStub from "./pages/ProximamenteStub";
 import Inventario from "./pages/Inventario";
 import Contrasena from "./pages/Contrasena";
+import ModoSinConexion from "./pages/ModoSinConexion";
 import ReportePagos from "./pages/ReportePagos";
 import ReporteDevoluciones from "./pages/ReporteDevoluciones";
 import BitacoraCitas from "./pages/BitacoraCitas";
@@ -135,6 +136,7 @@ const paginasConstruidas = new Set([
   "centro-radiodiagnostico",
   "laboratorio-dental",
   "contrasena",
+  "sin-conexion",
   "reportes-bitacora-citas",
   "reportes-procedimientos",
   "administracion-medicos-pacientes",
@@ -1117,6 +1119,7 @@ function DashboardBody({
           {activePage === "centro-radiodiagnostico" && <CentroRadiodiagnostico />}
           {activePage === "laboratorio-dental" && <LaboratorioDental />}
           {activePage === "contrasena" && <Contrasena />}
+          {activePage === "sin-conexion" && <ModoSinConexion />}
           {activePage === "reportes-bitacora-citas" && <BitacoraCitas />}
           {activePage === "reportes-procedimientos" && <ReporteProcedimientos />}
           {activePage === "administracion-medicos-pacientes" && <MedicosPacientes />}

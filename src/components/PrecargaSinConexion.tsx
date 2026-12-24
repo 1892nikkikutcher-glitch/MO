@@ -7,6 +7,7 @@ import { toISODate } from "@/lib/agendaHelpers";
 import { CLAVE_MODO_SIN_CONEXION, modoSinConexionEncendido } from "@/lib/modoSinConexion";
 import { pacientesAPrecargar, precargarExpedientes, tocaPrecargar } from "@/lib/precargaSinConexion";
 import { useEstadoConexion } from "@/lib/useEstadoConexion";
+import { useCambioDeModoSinConexion } from "@/lib/useCambioDeModoSinConexion";
 
 const ESPERA_INICIAL_MS = 8_000;
 
@@ -16,6 +17,7 @@ const ESPERA_INICIAL_MS = 8_000;
 export default function PrecargaSinConexion() {
   const { clinicUid, citas } = usePatientData();
   const { enLinea } = useEstadoConexion();
+  const vuelta = useCambioDeModoSinConexion();
   const citasRef = useRef(citas);
   citasRef.current = citas;
   const enLineaRef = useRef(enLinea);
@@ -67,7 +69,7 @@ export default function PrecargaSinConexion() {
       cancelado = true;
       clearTimeout(t);
     };
-  }, [clinicUid, hayCitas, enLinea]);
+  }, [clinicUid, hayCitas, enLinea, vuelta]);
 
   return null;
 }

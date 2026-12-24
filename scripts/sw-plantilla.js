@@ -102,6 +102,9 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("message", (event) => {
   const data = event.data || {};
   if (data.type === "SKIP_WAITING") self.skipWaiting();
+  // La app lo pide si falta lo guardado con este service worker ya activo: al apagar y volver a encender el modo sin
+  // recargar (el navegador revive el anterior y no repite la instalación), o si el teléfono borró la caché.
+  if (data.type === "PRECACHEAR") event.waitUntil(precachear().catch(() => undefined));
   if (data.type === "VERSION" && event.source) event.source.postMessage({ type: "VERSION", version: VERSION });
 });
 
