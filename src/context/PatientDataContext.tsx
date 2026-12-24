@@ -47,6 +47,8 @@ import {
   lecturaDeMembresiasEsIncierta,
   leerMembresiasRecordadas,
 } from "@/lib/membresiaRecordada";
+import { escribirSinColgarse, escrituraYaConfirmada, type Escritura } from "@/lib/escrituraSinEsperar";
+import { enLineaAhora } from "@/lib/useEstadoConexion";
 import {
   arrayUnion,
   collection,
@@ -966,14 +968,14 @@ type PatientDataContextValue = {
   /** Escrituras dedicadas de notas v2 ("Registrar atención de hoy") — NUNCA
    * usan el diff de array completo de setNotasEvolucionPaciente (ver su
    * comentario). Cada una es un setDoc/updateDoc puntual por id. */
-  crearBorradorNota: (patientId: string, nota: NotaEvolucionV2) => Promise<void>;
+  crearBorradorNota: (patientId: string, nota: NotaEvolucionV2) => Promise<Escritura>;
   /** Pasa a "Atendida" la cita del paciente (la señalada o la de hoy) si sigue vigente. Lo usan solos los pagos nuevos y
    * las notas nuevas; las notas v1 lo llaman desde su pantalla. */
   acreditarAtencionEnCita: (patientId: string, datos?: { fechaISO?: string; citaId?: string | null }) => void;
-  guardarBorradorNota: (patientId: string, nota: NotaEvolucionV2) => Promise<void>;
+  guardarBorradorNota: (patientId: string, nota: NotaEvolucionV2) => Promise<Escritura>;
   crearNotaAdministrativa: (patientId: string, nota: NotaEvolucionAdministrativa) => Promise<void>;
   marcarListaParaRevision: (patientId: string, notaId: string) => Promise<void>;
-  firmarNota: (patientId: string, nota: NotaEvolucionV2) => Promise<void>;
+  firmarNota: (patientId: string, nota: NotaEvolucionV2) => Promise<Escritura>;
   agregarAclaracionNota: (
     patientId: string,
     notaId: string,
@@ -3392,19 +3394,21 @@ export function PatientDataProvider({
     return doc(db, `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/notasEvolucion`, notaId);
   }
 
-  const guardarBorradorNota = async (patientId: string, nota: NotaEvolucionV2) => {
-    if (!clinicUid) return;
-    await setDoc(notaEvolucionDocRef(patientId, nota.id), nota);
+  // Las escrituras de notas no esperan al servidor sin conexión (ver escrituraSinEsperar.ts).
+  const guardarBorradorNota = async (patientId: string, nota: NotaEvolucionV2): Promise<Escritura> => {
+    if (!clinicUid) return escrituraYaConfirmada();
+    return escribirSinColgarse(setDoc(notaEvolucionDocRef(patientId, nota.id), nota), enLineaAhora());
   };
 
   // Crear y guardar son, a nivel de Firestore, la misma operación (setDoc
   // del documento completo) — se distinguen por nombre para que quien llama
   // exprese la intención (primer guardado vs. autoguardado subsecuente).
   const crearBorradorNota = async (patientId: string, nota: NotaEvolucionV2) => {
-    await guardarBorradorNota(patientId, nota);
+    const escritura = await guardarBorradorNota(patientId, nota);
     // Abrir la nota de una atención la acredita: su cita pasa sola a "Atendida". Solo al crearla (los autoguardados y la
     // fusión de expedientes no pasan por aquí).
     acreditarAtencionEnCita(patientId, { citaId: nota.encabezado.citaId });
+    return escritura;
   };
 
   /** Nota administrativa (cita Cancelada/Reagendada/No Asistió) — mismo
@@ -3412,7 +3416,7 @@ export function PatientDataProvider({
    * borrador/firma: se guarda completa de una sola vez. */
   const crearNotaAdministrativa = async (patientId: string, nota: NotaEvolucionAdministrativa) => {
     if (!clinicUid) return;
-    await setDoc(notaEvolucionDocRef(patientId, nota.id), nota);
+    await escribirSinColgarse(setDoc(notaEvolucionDocRef(patientId, nota.id), nota), enLineaAhora());
   };
 
   const confirmarHorario = () => {
@@ -3421,11 +3425,14 @@ export function PatientDataProvider({
 
   const marcarListaParaRevision = async (patientId: string, notaId: string) => {
     if (!clinicUid) return;
-    await updateDoc(notaEvolucionDocRef(patientId, notaId), {
-      estado: "lista_revision",
-      listaParaRevisionEn: new Date().toISOString(),
-      actualizadoEn: new Date().toISOString(),
-    });
+    await escribirSinColgarse(
+      updateDoc(notaEvolucionDocRef(patientId, notaId), {
+        estado: "lista_revision",
+        listaParaRevisionEn: new Date().toISOString(),
+        actualizadoEn: new Date().toISOString(),
+      }),
+      enLineaAhora()
+    );
   };
 
   const firmarNota = async (patientId: string, nota: NotaEvolucionV2) => {
@@ -3443,7 +3450,7 @@ export function PatientDataProvider({
       firmadoEn: serverTimestamp(),
       actualizadoEn: new Date().toISOString(),
     };
-    await setDoc(notaEvolucionDocRef(patientId, nota.id), notaFirmada);
+    return escribirSinColgarse(setDoc(notaEvolucionDocRef(patientId, nota.id), notaFirmada), enLineaAhora());
   };
 
   const agregarAclaracionNota = async (
@@ -3462,11 +3469,14 @@ export function PatientDataProvider({
       autorNombre: userEmail,
       fecha: new Date().toISOString(),
     };
-    await updateDoc(notaEvolucionDocRef(patientId, notaId), {
-      aclaraciones: [...aclaracionesPrevias, nueva],
-      estado: "con_aclaracion",
-      actualizadoEn: new Date().toISOString(),
-    });
+    await escribirSinColgarse(
+      updateDoc(notaEvolucionDocRef(patientId, notaId), {
+        aclaraciones: [...aclaracionesPrevias, nueva],
+        estado: "con_aclaracion",
+        actualizadoEn: new Date().toISOString(),
+      }),
+      enLineaAhora()
+    );
   };
 
   const setRespuestasHistoriaClinica = (

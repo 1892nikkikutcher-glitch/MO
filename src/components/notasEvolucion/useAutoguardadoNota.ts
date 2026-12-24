@@ -24,16 +24,19 @@ import { calcularEstadoGuardado, claveLocalBorrador, type EstadoGuardado, type M
 import { detectarConflictoBorrador } from "@/lib/borradorLocalNotaPuro";
 import { idNota, normalizarRevision, type ModoCaptura, type NotaEvolucionV2, type SeccionNota } from "@/lib/notasEvolucion";
 import { generarNarrativa } from "@/lib/notaNarrativa";
+import type { Escritura } from "@/lib/escrituraSinEsperar";
 
 const DEBOUNCE_LOCAL_MS = 250;
 const DEBOUNCE_REMOTO_MS = 1800;
+const MENSAJE_SIN_CONEXION_PARA_FIRMAR =
+  "Sin conexión no se puede firmar: la firma lleva la fecha y hora del servidor. Tu nota quedó guardada en este dispositivo; fírmala cuando regrese el internet.";
 
 export type EstadoSincronizacionInicial = {
   existeEnFirestore: boolean;
   ultimaRevisionSincronizada: number;
 };
 
-type ResultadoIntentoSync = { estado: "ok" } | { estado: "conflicto"; remota: NotaEvolucionV2 } | { estado: "error"; error: string };
+type ResultadoIntentoSync = { estado: "ok"; escritura: Escritura } | { estado: "conflicto"; remota: NotaEvolucionV2 } | { estado: "error"; error: string };
 type ResultadoAccion = { ok: true } | { ok: false; error: string };
 
 export function useAutoguardadoNota(
@@ -123,20 +126,39 @@ export function useAutoguardadoNota(
       if (resultado.hayConflicto) return { estado: "conflicto", remota: remotaNormalizada };
     }
 
+    const enviada = notaRef.current.revision;
     try {
+      let escritura: Escritura;
       if (!existeEnFirestoreRef.current) {
-        await crearBorradorNota(patientId, notaRef.current);
+        escritura = await crearBorradorNota(patientId, notaRef.current);
         existeEnFirestoreRef.current = true;
       } else {
-        await guardarBorradorRemoto(patientId, notaRef.current);
+        escritura = await guardarBorradorRemoto(patientId, notaRef.current);
       }
-      ultimaRevisionSincronizadaRef.current = notaRef.current.revision;
-      return { estado: "ok" };
+      ultimaRevisionSincronizadaRef.current = enviada;
+      return { estado: "ok", escritura };
     } catch (err) {
       console.error("No se pudo sincronizar el borrador de la nota", err);
       return { estado: "error", error: err instanceof Error ? err.message : "No se pudo sincronizar con el servidor." };
     }
   }, [clinicUid, patientId, crearBorradorNota, guardarBorradorRemoto, notasEvolucionPorPaciente]);
+
+  /** Quita el aviso de «pendiente» cuando el servidor tiene la última versión. Si la escritura quedó en cola, se deja
+   * el aviso hasta que se confirme (y solo si no hubo cambios después). */
+  const marcarSincronizada = useCallback((escritura: Escritura) => {
+    setUltimoIntentoFallo(false);
+    if (!escritura.enCola) {
+      setPendienteSincronizar(false);
+      return;
+    }
+    const revision = notaRef.current.revision;
+    void escritura.confirmacion.then(
+      () => {
+        if (notaRef.current.revision === revision) setPendienteSincronizar(false);
+      },
+      () => setUltimoIntentoFallo(true)
+    );
+  }, []);
 
   const sincronizarRemoto = useCallback(async () => {
     if (!clinicUid || detenidoRef.current || conflictoRemotoRef.current) return;
@@ -147,12 +169,11 @@ export function useAutoguardadoNota(
       return;
     }
     if (resultado.estado === "ok") {
-      setPendienteSincronizar(false);
-      setUltimoIntentoFallo(false);
+      marcarSincronizada(resultado.escritura);
     } else {
       setUltimoIntentoFallo(true);
     }
-  }, [clinicUid, intentarSincronizar]);
+  }, [clinicUid, intentarSincronizar, marcarSincronizada]);
 
   // Reintenta al recuperar conexión.
   useEffect(() => {
@@ -350,16 +371,26 @@ export function useAutoguardadoNota(
       if (resultado.estado === "error") {
         return { ok: false, error: resultado.error };
       }
-      await firmarNotaRemoto(patientId, notaRef.current);
+      // La fecha de la firma la pone el servidor: sin él no se firma, pero el borrador ya quedó guardado.
+      if (resultado.escritura.enCola) {
+        marcarSincronizada(resultado.escritura);
+        return { ok: false, error: MENSAJE_SIN_CONEXION_PARA_FIRMAR };
+      }
+      const firma = await firmarNotaRemoto(patientId, notaRef.current);
       detenidoRef.current = true;
-      if (clinicUid) await eliminarBorradorLocal(clinicUid, patientId, notaRef.current.id);
+      // El respaldo local se borra hasta que el servidor confirme la firma.
+      const borrarRespaldo = async () => {
+        if (clinicUid) await eliminarBorradorLocal(clinicUid, patientId, notaRef.current.id);
+      };
+      if (firma.enCola) void firma.confirmacion.then(borrarRespaldo, () => {});
+      else await borrarRespaldo();
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : "No se pudo firmar la nota." };
     } finally {
       setFirmando(false);
     }
-  }, [clinicUid, patientId, escribirLocal, intentarSincronizar, firmarNotaRemoto, diagnosticosPorPaciente]);
+  }, [clinicUid, patientId, escribirLocal, intentarSincronizar, marcarSincronizada, firmarNotaRemoto, diagnosticosPorPaciente]);
 
   const descartar = useCallback(async () => {
     detenidoRef.current = true;
@@ -381,8 +412,7 @@ export function useAutoguardadoNota(
     }
     const resultado = await intentarSincronizar();
     if (resultado.estado === "ok") {
-      setPendienteSincronizar(false);
-      setUltimoIntentoFallo(false);
+      marcarSincronizada(resultado.escritura);
       return { ok: true };
     }
     if (resultado.estado === "conflicto") {
@@ -392,7 +422,7 @@ export function useAutoguardadoNota(
     }
     setUltimoIntentoFallo(true);
     return { ok: false, error: "No se pudo sincronizar con el servidor, pero tu nota quedó protegida en este dispositivo." };
-  }, [escribirLocal, intentarSincronizar]);
+  }, [escribirLocal, intentarSincronizar, marcarSincronizada]);
 
   return {
     nota,
