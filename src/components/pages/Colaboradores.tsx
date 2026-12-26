@@ -10,6 +10,8 @@ import { descripcionRolClinica, etiquetaRolClinica, hayOtroAdministrador } from 
 import { manejarCambioNombre } from "@/lib/textoNombre";
 import { ETIQUETAS_DISPOSITIVO, type NombresDeDispositivos } from "@/lib/dispositivo";
 import ConfirmarEliminar from "@/components/ConfirmarEliminar";
+import { textoDeError } from "@/lib/exigirConexion";
+import { useEstadoConexion } from "@/lib/useEstadoConexion";
 
 const inputClass =
   "w-full rounded-lg border border-edge/10 bg-field px-3 py-2 text-sm text-ink placeholder-ink/30 outline-none focus:border-accent/60";
@@ -226,6 +228,7 @@ function PermisosCell({
 }
 
 export default function Colaboradores() {
+  const sinConexion = !useEstadoConexion().enLinea;
   const {
     miRol,
     patients,
@@ -316,16 +319,28 @@ export default function Colaboradores() {
   const invitar = async () => {
     if (!puedeInvitar) return;
     setEnviando(true);
-    await invitarColaborador({ nombre: nombre.trim(), correo: correo.trim(), whatsapp: whatsapp.trim(), rol });
-    setNombre("");
-    setCorreo("");
-    setWhatsapp("");
-    setRol("colaborador");
-    setEnviando(false);
+    try {
+      await invitarColaborador({ nombre: nombre.trim(), correo: correo.trim(), whatsapp: whatsapp.trim(), rol });
+      setNombre("");
+      setCorreo("");
+      setWhatsapp("");
+      setRol("colaborador");
+    } catch (e) {
+      window.alert(textoDeError(e, "No se pudo enviar la invitación. Inténtalo de nuevo."));
+    } finally {
+      setEnviando(false);
+    }
   };
 
   return (
     <div className="space-y-6">
+      {sinConexion && (
+        <p role="status" data-aviso="equipo-sin-conexion" className="rounded-2xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning">
+          Sin internet puedes consultar tu equipo, pero los cambios de accesos y permisos necesitan conexión.
+        </p>
+      )}
+      {/* Las ventanas de confirmación quedan fuera para que siempre se puedan cerrar. */}
+      <fieldset disabled={sinConexion} className="min-w-0 space-y-6">
       <div className="rounded-2xl border border-edge/10 bg-surface p-6">
         <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-ink/60">
           Nombre de la clínica
@@ -845,6 +860,7 @@ export default function Colaboradores() {
           </ul>
         )}
       </details>
+      </fieldset>
 
       {confirmandoTransferencia && (
         <ConfirmarEliminar

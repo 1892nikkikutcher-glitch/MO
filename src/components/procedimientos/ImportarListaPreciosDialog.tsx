@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
+import { textoDeError } from "@/lib/exigirConexion";
 import { formatCurrency } from "@/lib/patientData";
 import { esEspecialidadPredefinida } from "@/lib/procedimientos";
 import {
@@ -86,8 +87,8 @@ export default function ImportarListaPreciosDialog({ onClose }: { onClose: () =>
       );
       setResultado({ agregados: nuevos.length, actualizados: cambios.size });
       setPaso("resultado");
-    } catch {
-      setError("No se pudo guardar la lista. Revisa tu conexión e inténtalo de nuevo; lo que ya tenías no se modificó.");
+    } catch (err) {
+      setError(textoDeError(err, "No se pudo guardar la lista. Revisa tu conexión e inténtalo de nuevo; lo que ya tenías no se modificó."));
       setPaso("revisar");
     }
   };

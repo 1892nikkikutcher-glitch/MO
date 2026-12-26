@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
+import { textoDeError } from "@/lib/exigirConexion";
 import { catalogoRecomendado, serviciosComplementarios } from "@/lib/catalogoRecomendado";
 import {
   clasificarPlantillas,
@@ -73,6 +74,7 @@ function ListaCandidatos({
 export default function ImportarCatalogoDialog({ onClose }: { onClose: () => void }) {
   const { procedimientos, importarCatalogoProcedimientos } = usePatientData();
   const [pestana, setPestana] = useState<"principal" | "complementario">("principal");
+  const [error, setError] = useState("");
   const [paso, setPaso] = useState<"revisar" | "confirmar" | "importando" | "resultado">("revisar");
   const [resultado, setResultado] = useState<{ agregados: number; omitidos: number; posiblesDuplicados: number } | null>(
     null
@@ -119,7 +121,14 @@ export default function ImportarCatalogoDialog({ onClose }: { onClose: () => voi
       const id = idDesdeCodigo(c.plantilla.codigo);
       return { id, ...crearProcedimientoDesdeTemplate(c.plantilla, ahora) };
     });
-    await importarCatalogoProcedimientos(nuevos);
+    setError("");
+    try {
+      await importarCatalogoProcedimientos(nuevos);
+    } catch (err) {
+      setError(textoDeError(err, "No se pudo importar. Revisa tu conexión e inténtalo de nuevo."));
+      setPaso("confirmar");
+      return;
+    }
     setResultado({
       agregados: nuevos.length,
       omitidos: todosLosCandidatos.filter((c) => c.clasificacion === "ya_existe").length,
@@ -164,6 +173,7 @@ export default function ImportarCatalogoDialog({ onClose }: { onClose: () => voi
               Vas a agregar <strong className="text-ink">{aImportar.length}</strong> tratamiento(s) a tu catálogo,
               todos sin precio. No se va a duplicar ni modificar nada de lo que ya tienes.
             </p>
+            {error && <p role="alert" className="text-sm text-danger">{error}</p>}
             <div className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-edge/10 p-2 text-sm">
               {aImportar.map((c) => (
                 <div key={c.plantilla.codigo} className="text-ink/80">

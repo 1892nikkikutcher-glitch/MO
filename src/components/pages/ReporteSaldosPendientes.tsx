@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
+import { textoDeError } from "@/lib/exigirConexion";
 import { direccionConTelefono } from "@/lib/telefonoConsultorio";
 import { formatCurrency } from "@/lib/patientData";
 import { generarSaldosPendientesPdf } from "@/lib/generarSaldosPendientesPdf";
@@ -58,7 +59,7 @@ export default function ReporteSaldosPendientes() {
       setCalculadoEl(new Date());
     } catch (err) {
       console.error("No se pudo recalcular los saldos", err);
-      setErrorRecalculo("No se pudieron recalcular los saldos. Revisa tu conexión e intenta de nuevo.");
+      setErrorRecalculo(textoDeError(err, "No se pudieron recalcular los saldos. Revisa tu conexión e intenta de nuevo."));
     } finally {
       setRecalculando(false);
       setProgreso(null);
@@ -86,7 +87,7 @@ export default function ReporteSaldosPendientes() {
       );
     } catch (err) {
       console.error("No se pudieron quitar los presupuestos", err);
-      setMensajeLimpieza("No se pudo completar. Intenta de nuevo.");
+      setMensajeLimpieza(textoDeError(err, "No se pudo completar. Intenta de nuevo."));
     } finally {
       setLimpiando(false);
     }

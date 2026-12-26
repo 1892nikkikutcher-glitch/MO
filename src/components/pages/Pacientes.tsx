@@ -6,6 +6,7 @@ import Expediente from "./Expediente";
 import FusionarExpedientesDialog from "./FusionarExpedientesDialog";
 import { textoConfirmarEliminarExpediente } from "@/lib/eliminarExpediente";
 import { usePatientData } from "@/context/PatientDataContext";
+import { textoDeError } from "@/lib/exigirConexion";
 import SolicitarInstalacionModal from "@/components/SolicitarInstalacionModal";
 import { coincidePaciente, formatEdad, type Patient } from "@/lib/patientData";
 import { exportarCsv } from "@/lib/exportCsv";
@@ -175,9 +176,15 @@ function ImportarPacientesDialog({
   const confirmar = async () => {
     if (!registros) return;
     setImportando(true);
-    await onImportar(registros, setProgreso);
-    setTerminado(true);
-    setImportando(false);
+    setError("");
+    try {
+      await onImportar(registros, setProgreso);
+      setTerminado(true);
+    } catch (err) {
+      setError(textoDeError(err, "No se pudo importar. Revisa tu conexión y la lista de pacientes antes de intentarlo de nuevo."));
+    } finally {
+      setImportando(false);
+    }
   };
 
   return (

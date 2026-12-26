@@ -47,6 +47,7 @@ import {
   lecturaDeMembresiasEsIncierta,
   leerMembresiasRecordadas,
 } from "@/lib/membresiaRecordada";
+import { exigirConexion, mensajeSinConexion } from "@/lib/exigirConexion";
 import { escribirSinColgarse, escrituraYaConfirmada, type Escritura } from "@/lib/escrituraSinEsperar";
 import { enLineaAhora } from "@/lib/useEstadoConexion";
 import {
@@ -58,6 +59,8 @@ import {
   FieldPath,
   getDoc,
   getDocs,
+  getDocsFromServer,
+  getDocFromServer,
   increment,
   limit,
   onSnapshot,
@@ -1634,13 +1637,14 @@ export function PatientDataProvider({
     return String(folio);
   };
   const renumerarFoliosRecetas = async () => {
+    exigirConexion("renumerar los folios", enLineaAhora());
     if (!clinicUid) throw new Error("No hay una clínica activa.");
     // Se leen las recetas directo de Firestore (no del estado en memoria, que solo trae a los pacientes ya abiertos).
     const idsPacientes = [...new Set(recetasLog.map((l) => l.patientId))];
     const porPaciente: Record<string, Receta[]> = {};
     await Promise.all(
       idsPacientes.map(async (pid) => {
-        const snap = await getDocs(collection(db, `${rutaDatosClinica(clinicUid)}/pacientes/${pid}/recetas`));
+        const snap = await getDocsFromServer(collection(db, `${rutaDatosClinica(clinicUid)}/pacientes/${pid}/recetas`));
         porPaciente[pid] = snap.docs.map((d) => ({ ...(d.data() as Receta), id: d.id }));
       })
     );
@@ -1658,10 +1662,11 @@ export function PatientDataProvider({
     return { total: plan.bitacora.length, cambiadas: plan.cambios.length, repetidasFusionadas: plan.repetidasFusionadas };
   };
   const cambiarMedicoReceta = async (entrada: { id: string; patientId: string; folio: string }, medicoNuevo: string) => {
+    exigirConexion("cambiar el médico de una receta", enLineaAhora());
     if (!clinicUid) throw new Error("No hay una clínica activa.");
     const ruta = `${rutaDatosClinica(clinicUid)}/pacientes/${entrada.patientId}/recetas`;
     // Directo de Firestore: el estado en memoria solo trae las recetas de los pacientes ya abiertos.
-    const snap = await getDocs(collection(db, ruta));
+    const snap = await getDocsFromServer(collection(db, ruta));
     const recetas = snap.docs.map((d) => ({ ...(d.data() as Receta), id: d.id }));
     // Las filas repetidas de la bitácora (mismo folio) apuntan a la receta que quedó en el expediente.
     const receta = recetas.find((r) => r.id === entrada.id) ?? recetas.find((r) => r.folio === entrada.folio);
@@ -1985,6 +1990,7 @@ export function PatientDataProvider({
     nuevos: Omit<Patient, "id">[],
     onProgreso?: (hechos: number, total: number) => void
   ) => {
+    exigirConexion("importar pacientes", enLineaAhora());
     if (!clinicUid) return;
     const path = `${rutaDatosClinica(clinicUid)}/pacientes`;
     const tamañoLote = 450;
@@ -2007,6 +2013,7 @@ export function PatientDataProvider({
    * mismo documento en vez de crear uno nuevo. La lista local se actualiza
    * sola vía el listener ya activo, igual que `importarPacientes`. */
   const importarCatalogoProcedimientos = async (nuevos: Procedimiento[]) => {
+    exigirConexion("importar el catálogo", enLineaAhora());
     if (!clinicUid || nuevos.length === 0) return;
     const path = `${rutaDatosClinica(clinicUid)}/procedimientos`;
     const batch = writeBatch(db);
@@ -2019,6 +2026,7 @@ export function PatientDataProvider({
   /** Lista de precios importada de un documento: los tratamientos nuevos entran con id propio y, de los que ya existían,
    * solo cambia el precio al paciente (nada más se toca). Se escribe en bloques por el límite de Firestore. */
   const importarListaPrecios = async (nuevos: Procedimiento[], cambiosPrecio: { id: string; costoPaciente: number }[]) => {
+    exigirConexion("importar la lista de precios", enLineaAhora());
     if (!clinicUid || (nuevos.length === 0 && cambiosPrecio.length === 0)) return;
     const path = `${rutaDatosClinica(clinicUid)}/procedimientos`;
     const ahoraIso = new Date().toISOString();
@@ -2037,6 +2045,7 @@ export function PatientDataProvider({
   };
 
   const aplicarAjustePrecios: PatientDataContextValue["aplicarAjustePrecios"] = async (cambios, registro) => {
+    exigirConexion("cambiar los precios", enLineaAhora());
     if (!clinicUid) return;
     const path = `${rutaDatosClinica(clinicUid)}/procedimientos`;
     const ahoraIso = new Date().toISOString();
@@ -2081,7 +2090,7 @@ export function PatientDataProvider({
 
   const guardarConfigAjustePrecios = async (cambios: Partial<ConfigAjustePrecios>) => {
     if (!clinicUid) return;
-    await setDoc(doc(db, `${rutaDatosClinica(clinicUid)}/config/ajustePreciosConfig`), cambios, { merge: true });
+    await escribirSinColgarse(setDoc(doc(db, `${rutaDatosClinica(clinicUid)}/config/ajustePreciosConfig`), cambios, { merge: true }), enLineaAhora());
   };
 
   /** Ramas del catálogo que la clínica creó (por ejemplo «Prevención»); se guardan aparte para que existan aunque estén vacías. */
@@ -2098,7 +2107,7 @@ export function PatientDataProvider({
 
   const guardarRamasPropias = async (propias: string[]) => {
     if (!clinicUid) return;
-    await setDoc(doc(db, `${rutaDatosClinica(clinicUid)}/config/ramasCatalogo`), { propias });
+    await escribirSinColgarse(setDoc(doc(db, `${rutaDatosClinica(clinicUid)}/config/ramasCatalogo`), { propias }), enLineaAhora());
   };
 
   const irAExpediente =(patientId: string, tab?: string, citaId?: string) => {
@@ -2574,13 +2583,14 @@ export function PatientDataProvider({
    * `config/saldosPendientes`. Además devuelve qué pacientes tienen pagos sin
    * ligar a un tratamiento (el dinero entró pero el saldo no baja). */
   const recalcularSaldosPendientes = async (onProgreso?: (hechos: number, total: number) => void) => {
+    exigirConexion("recalcular los saldos", enLineaAhora());
     if (!clinicUid) throw new Error("Sin clínica activa.");
     const lista = patients.filter((p) => !p.fusionadoEnId);
     const entradas: EntradaRecalculo[] = [];
     let hechos = 0;
     const base = `${rutaDatosClinica(clinicUid)}/pacientes`;
     const leer = async <T,>(ruta: string) =>
-      (await getDocs(collection(db, ruta))).docs.map((d) => ({ ...(d.data() as T), id: d.id }));
+      (await getDocsFromServer(collection(db, ruta))).docs.map((d) => ({ ...(d.data() as T), id: d.id }));
     const concurrencia = 8;
     for (let i = 0; i < lista.length; i += concurrencia) {
       const grupo = lista.slice(i, i + concurrencia);
@@ -2622,6 +2632,7 @@ export function PatientDataProvider({
    * las listas REALES de Firestore del paciente (no el estado local, que puede
    * no tenerlo cargado), para que Finanzas, Saldos y Pendientes queden bien. */
   const eliminarPaciente = async (patientId: string): Promise<ResultadoRestauracion> => {
+    if (!enLineaAhora()) return { ok: false, mensaje: mensajeSinConexion("eliminar un expediente") };
     if (!clinicUid) return { ok: false, mensaje: "No hay una clínica activa." };
     if (!puedeEliminarConRol(rol)) return { ok: false, mensaje: MENSAJE_ROL_SIN_PERMISO_ELIMINAR };
     const paciente = patients.find((p) => p.id === patientId);
@@ -2656,6 +2667,7 @@ export function PatientDataProvider({
   };
 
   const restaurarDePapelera = async (entrada: EntradaPapelera): Promise<ResultadoRestauracion> => {
+    if (!enLineaAhora()) return { ok: false, mensaje: mensajeSinConexion("restaurar desde la Papelera") };
     if (!clinicUid) return { ok: false, mensaje: "No hay una clínica activa." };
     const origen = analizarRutaOrigen(entrada.rutaOrigen);
     if (!origen || origen.clinicUid !== clinicUid) return { ok: false, mensaje: "Este registro pertenece a otra clínica." };
@@ -2669,7 +2681,7 @@ export function PatientDataProvider({
     const item = { ...entrada.datos, id: entrada.docId };
     const refItem = doc(db, entrada.rutaOrigen, entrada.docId);
     const leerLista = async <T,>(sub: string) =>
-      (await getDocs(collection(db, `${rutaDatosClinica(clinicUid)}/pacientes/${pid}/${sub}`))).docs.map((d) => ({
+      (await getDocsFromServer(collection(db, `${rutaDatosClinica(clinicUid)}/pacientes/${pid}/${sub}`))).docs.map((d) => ({
         ...(d.data() as T),
         id: d.id,
       }));
@@ -2765,6 +2777,13 @@ export function PatientDataProvider({
       id: d.id,
     }));
 
+  /** Igual, pero sin aceptar la copia del aparato: para lo que reescribe totales a partir de lo leído. */
+  const leerSubcoleccionDelServidor = async <T,>(patientId: string, sub: string) =>
+    (await getDocsFromServer(collection(db, `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/${sub}`))).docs.map((d) => ({
+      ...(d.data() as T),
+      id: d.id,
+    }));
+
   /** Quita presupuestos de citas no atendidas y sin pagos de UN paciente, con
    * los mismos resúmenes (totales, pendientes, saldo) que cualquier baja de
    * presupuesto. Todo se re-valida con los datos reales de Firestore. */
@@ -2775,9 +2794,9 @@ export function PatientDataProvider({
   ): Promise<PresupuestoDeCitaNoAtendida[]> => {
     if (!clinicUid) return [];
     const [presupuestos, pagos, devoluciones] = await Promise.all([
-      leerSubcoleccion<SavedBudget>(patientId, "presupuestos"),
-      leerSubcoleccion<Pago>(patientId, "pagos"),
-      leerSubcoleccion<DevolucionPago>(patientId, "devoluciones"),
+      leerSubcoleccionDelServidor<SavedBudget>(patientId, "presupuestos"),
+      leerSubcoleccionDelServidor<Pago>(patientId, "pagos"),
+      leerSubcoleccionDelServidor<DevolucionPago>(patientId, "devoluciones"),
     ]);
     const nombre = patients.find((p) => p.id === patientId)?.name ?? "";
     const candidatos = presupuestosDeCitasNoAtendidas({ patientId, patientName: nombre, presupuestos, pagos }, citasPorId).filter(
@@ -2798,6 +2817,7 @@ export function PatientDataProvider({
   };
 
   const revisarFinanzasContraPagos = async (onProgreso?: (hechos: number, total: number) => void) => {
+    exigirConexion("revisar el resumen de cobros", enLineaAhora());
     if (!clinicUid) throw new Error("Sin clínica activa.");
     const lista = patients.filter((p) => !p.fusionadoEnId);
     const pagos: Pago[] = [];
@@ -2805,7 +2825,7 @@ export function PatientDataProvider({
     const concurrencia = 8;
     for (let i = 0; i < lista.length; i += concurrencia) {
       const grupo = lista.slice(i, i + concurrencia);
-      const leidos = await Promise.all(grupo.map((p) => leerSubcoleccion<Pago>(p.id, "pagos")));
+      const leidos = await Promise.all(grupo.map((p) => leerSubcoleccionDelServidor<Pago>(p.id, "pagos")));
       leidos.forEach((l) => pagos.push(...l));
       hechos += grupo.length;
       onProgreso?.(hechos, lista.length);
@@ -2814,6 +2834,7 @@ export function PatientDataProvider({
   };
 
   const aplicarFinanzasRecalculadas = async (nuevo: FinanzasConfig) => {
+    exigirConexion("corregir el resumen de cobros", enLineaAhora());
     if (!clinicUid) throw new Error("Sin clínica activa.");
     // Sin merge: reemplaza el documento completo, así también se quitan fechas que sobraban.
     await setDoc(doc(db, `${rutaDatosClinica(clinicUid)}/config/finanzas`), nuevo);
@@ -2853,7 +2874,7 @@ export function PatientDataProvider({
           const reconstruido = await revisarFinanzasContraPagos();
           // La base se vuelve a leer del servidor para no completar sobre una copia vieja.
           const ref = doc(db, `${rutaDatosClinica(clinicUid)}/config/finanzas`);
-          const guardado = ((await getDoc(ref)).data() ?? finanzasInicial) as FinanzasConfig;
+          const guardado = ((await getDocFromServer(ref)).data() ?? finanzasInicial) as FinanzasConfig;
           const { deltas, faltante } = deltasParaCompletar(guardado, reconstruido.nuevo);
           if (!deltas) return;
           await setDoc(ref, aIncrementos(deltas, increment), { merge: true });
@@ -2889,9 +2910,9 @@ export function PatientDataProvider({
             await Promise.all(
               pacientes.slice(i, i + concurrencia).map(async (pid) => {
                 const [presupuestos, pagos, devoluciones] = await Promise.all([
-                  leerSubcoleccion<SavedBudget>(pid, "presupuestos"),
-                  leerSubcoleccion<Pago>(pid, "pagos"),
-                  leerSubcoleccion<DevolucionPago>(pid, "devoluciones"),
+                  leerSubcoleccionDelServidor<SavedBudget>(pid, "presupuestos"),
+                  leerSubcoleccionDelServidor<Pago>(pid, "pagos"),
+                  leerSubcoleccionDelServidor<DevolucionPago>(pid, "devoluciones"),
                 ]);
                 for (const e of sinMarca.filter((x) => x.patientId === pid)) {
                   const p = presupuestos.find((x) => x.id === e.id);
@@ -2912,6 +2933,7 @@ export function PatientDataProvider({
   }, [clinicUid, rol, presupuestosCreadosDetalle]);
 
   const quitarPresupuestosDeCitasNoAtendidas = async (items: PresupuestoDeCitaNoAtendida[]) => {
+    exigirConexion("quitar presupuestos", enLineaAhora());
     const citasPorId = new Map<string, CitaMinima>(citas.map((c) => [c.id, c]));
     const porPaciente = new Map<string, Set<string>>();
     items.forEach((i) => porPaciente.set(i.patientId, (porPaciente.get(i.patientId) ?? new Set()).add(i.presupuestoId)));
@@ -2921,12 +2943,13 @@ export function PatientDataProvider({
   };
 
   const unirPresupuestoDuplicado = async (d: PosibleDuplicado): Promise<{ ok: boolean; mensaje: string }> => {
+    if (!enLineaAhora()) return { ok: false, mensaje: mensajeSinConexion("unir presupuestos") };
     if (!clinicUid) return { ok: false, mensaje: "Sin clínica activa." };
     try {
       const [presupuestos, pagos, devoluciones] = await Promise.all([
-        leerSubcoleccion<SavedBudget>(d.patientId, "presupuestos"),
-        leerSubcoleccion<Pago>(d.patientId, "pagos"),
-        leerSubcoleccion<DevolucionPago>(d.patientId, "devoluciones"),
+        leerSubcoleccionDelServidor<SavedBudget>(d.patientId, "presupuestos"),
+        leerSubcoleccionDelServidor<Pago>(d.patientId, "pagos"),
+        leerSubcoleccionDelServidor<DevolucionPago>(d.patientId, "devoluciones"),
       ]);
       const deCita = presupuestos.find((p) => p.id === d.presupuestoCitaId);
       const deExtra = presupuestos.find((p) => p.id === d.presupuestoPagoId);
@@ -2955,12 +2978,13 @@ export function PatientDataProvider({
   };
 
   const corregirControlPorError = async (p: PropuestaControl): Promise<{ ok: boolean; mensaje: string }> => {
+    if (!enLineaAhora()) return { ok: false, mensaje: mensajeSinConexion("corregir presupuestos") };
     if (!clinicUid) return { ok: false, mensaje: "Sin clínica activa." };
     try {
       const [presupuestos, pagos, devoluciones] = await Promise.all([
-        leerSubcoleccion<SavedBudget>(p.patientId, "presupuestos"),
-        leerSubcoleccion<Pago>(p.patientId, "pagos"),
-        leerSubcoleccion<DevolucionPago>(p.patientId, "devoluciones"),
+        leerSubcoleccionDelServidor<SavedBudget>(p.patientId, "presupuestos"),
+        leerSubcoleccionDelServidor<Pago>(p.patientId, "pagos"),
+        leerSubcoleccionDelServidor<DevolucionPago>(p.patientId, "devoluciones"),
       ]);
       // Se vuelve a decidir con los datos reales de ahora: si algo cambió
       // desde que se armó la lista, no se aplica lo que ya no corresponde.
@@ -3780,6 +3804,7 @@ export function PatientDataProvider({
     whatsapp: string;
     rol: RolClinica;
   }) => {
+    exigirConexion("invitar a tu equipo", enLineaAhora());
     if (!clinicUid) return;
     const correo = data.correo.trim().toLowerCase();
     // Con correo: id determinístico clinicId_correo — lo que la sesión que
@@ -3923,6 +3948,7 @@ export function PatientDataProvider({
   /** El dueño registrado le pasa la administración a otro administrador activo. La clínica conserva su
    * identidad (mismo id) y todos sus datos; solo cambia quién tiene el control de origen. */
   const transferirAdministracion = async (nuevoUid: string) => {
+    exigirConexion("transferir la administración", enLineaAhora());
     if (!clinicUid || clinicInfo?.ownerId !== uid) return;
     const nuevo = colaboradoresActivos.find((m) => m.uid === nuevoUid && m.role === "admin");
     if (!nuevo) throw new Error("Solo se puede transferir a un administrador activo de la clínica.");

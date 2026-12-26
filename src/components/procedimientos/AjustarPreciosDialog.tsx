@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
+import { textoDeError } from "@/lib/exigirConexion";
 import { formatCurrency } from "@/lib/patientData";
 import {
   calcularAjustePrecios,
@@ -162,8 +163,8 @@ export default function AjustarPreciosDialog({ onClose, modoAprobacion = false }
       setAplicado({ cambios, porcentaje, registroPrevio: ultimo, configPrevia });
       setUltimo(registro);
       setPaso("resultado");
-    } catch {
-      setError("No se pudieron guardar los precios. Revisa tu conexión e inténtalo de nuevo; si algunos ya se cambiaron, puedes volver a abrir esta ventana.");
+    } catch (err) {
+      setError(textoDeError(err, "No se pudieron guardar los precios. Revisa tu conexión e inténtalo de nuevo; si algunos ya se cambiaron, puedes volver a abrir esta ventana."));
       setPaso("configurar");
     }
   };
@@ -179,8 +180,8 @@ export default function AjustarPreciosDialog({ onClose, modoAprobacion = false }
       if (aplicado.configPrevia) await guardarConfigAjustePrecios(aplicado.configPrevia);
       setUltimo(aplicado.registroPrevio);
       setDeshecho(true);
-    } catch {
-      setError("No se pudo deshacer. Revisa tu conexión e inténtalo de nuevo.");
+    } catch (err) {
+      setError(textoDeError(err, "No se pudo deshacer. Revisa tu conexión e inténtalo de nuevo."));
     }
   };
 

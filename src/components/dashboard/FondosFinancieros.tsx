@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
+import { textoDeError } from "@/lib/exigirConexion";
 import { usePrivacidad } from "@/context/PrivacidadContext";
 import { formatCurrency } from "@/lib/patientData";
 import { cobradoEnRango, cobradoTotal, type ResultadoRecalculo } from "@/lib/finanzasRecalculo";
@@ -157,7 +158,7 @@ function RevisarContraPagos({
       .then(setResultado)
       .catch((e) => {
         console.error("No se pudo revisar el resumen de cobros", e);
-        setError("No se pudo revisar. Revisa tu conexión e intenta de nuevo.");
+        setError(textoDeError(e, "No se pudo revisar. Revisa tu conexión e intenta de nuevo."));
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -181,7 +182,7 @@ function RevisarContraPagos({
       setAplicado(true);
     } catch (e) {
       console.error(e);
-      setError("No se pudo guardar. Intenta de nuevo.");
+      setError(textoDeError(e, "No se pudo guardar. Intenta de nuevo."));
     } finally {
       setAplicando(false);
     }

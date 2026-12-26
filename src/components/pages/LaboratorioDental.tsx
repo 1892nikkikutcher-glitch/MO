@@ -216,8 +216,15 @@ export default function LaboratorioDentalPage() {
   const abrirEdicion = async (o: OtLogEntry) => {
     setAvisoEdicion(null);
     setCargandoEdicionId(o.id);
-    const solicitud = await obtenerSolicitudLaboratorio(o.patientId, o.id);
-    setCargandoEdicionId(null);
+    let solicitud: SolicitudLaboratorio | null;
+    try {
+      solicitud = await obtenerSolicitudLaboratorio(o.patientId, o.id);
+    } catch {
+      setAvisoEdicion("No se pudo abrir la orden: no está guardada en este dispositivo y no hay conexión.");
+      return;
+    } finally {
+      setCargandoEdicionId(null);
+    }
     if (!solicitud) {
       setAvisoEdicion(
         "No se encontró esta orden — es posible que ya se haya eliminado desde el Expediente del paciente."

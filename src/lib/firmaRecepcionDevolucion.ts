@@ -1,6 +1,8 @@
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { storage } from "./firebase";
 import { rutaDatosClinica } from "@/lib/clinicaId";
+import { exigirConexion } from "@/lib/exigirConexion";
+import { enLineaAhora } from "@/lib/useEstadoConexion";
 
 /** Firebase Storage reintenta solo internamente hasta ~2 minutos antes de
  * rechazar una subida atorada — sin este límite propio, el botón se queda
@@ -22,6 +24,8 @@ export async function subirFirmaRecepcionDevolucion(
   blob: Blob
 ): Promise<{ path: string; url: string }> {
   const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/devoluciones/${devolucionId}/firmaRecepcion.png`;
+  // Sin red se avisa al instante; dejar que Storage reintente solo puede subir un archivo que ya nadie va a enlazar.
+  exigirConexion("guardar la firma de recibido", enLineaAhora());
   const storageRef = ref(storage, path);
   await conTimeout(
     uploadBytes(storageRef, blob, { contentType: "image/png" }),

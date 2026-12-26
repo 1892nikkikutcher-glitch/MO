@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { usePatientData } from "@/context/PatientDataContext";
+import { textoDeError } from "@/lib/exigirConexion";
 import { formatNombreConEdad, identidadDoctorDe, type MedicamentoRecetado, type Receta } from "@/lib/patientData";
 import { calcularDosisPediatrica, type MedicamentoCatalogo } from "@/lib/medicamentos";
 import { generarRecetaPdf } from "@/lib/generarRecetaPdf";
@@ -201,7 +202,7 @@ export default function Recetas() {
       await cambiarMedicoReceta(entrada, medicoNuevo);
     } catch (e) {
       console.error("No se pudo cambiar el médico de la receta", e);
-      alert("No se pudo cambiar el médico de la receta. Revisa tu conexión e inténtalo de nuevo.");
+      alert(textoDeError(e, "No se pudo cambiar el médico de la receta. Revisa tu conexión e inténtalo de nuevo."));
     } finally {
       setCambiandoMedicoId(null);
     }
