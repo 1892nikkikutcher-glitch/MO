@@ -1,5 +1,6 @@
 "use client";
 
+import MarcaPendiente from "@/components/MarcaPendiente";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
 import {
@@ -1120,6 +1121,7 @@ export default function Agenda() {
                           />
                           <div className="relative px-1.5 py-1">
                             <div className="truncate font-semibold">
+                              <MarcaPendiente tipo="cita" id={cita.id} compacta className="mr-1" />
                               {cita.horaInicio} {nombrePaciente(patients, cita)}
                             </div>
                             {(cita.tratamientos ?? []).length > 0 && (

@@ -1,5 +1,6 @@
 "use client";
 
+import MarcaPendiente from "@/components/MarcaPendiente";
 import { useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
 import { citaEstatusOptions, formatFechaCita, type CitaEstatus } from "@/lib/patientData";
@@ -158,7 +159,10 @@ export default function BitacoraCitas() {
                 <tr key={c.id} className="border-b border-edge/5 last:border-0">
                   <td className="px-4 py-3 whitespace-nowrap text-ink/70">{formatFechaCita(c.fecha)}</td>
                   <td className="px-4 py-3 whitespace-nowrap text-ink/70">{c.horaInicio}</td>
-                  <td className="px-4 py-3 text-ink/80">{c.paciente}</td>
+                  <td className="px-4 py-3 text-ink/80">
+                    {c.paciente}
+                    <MarcaPendiente tipo="cita" id={c.id} className="ml-2" />
+                  </td>
                   <td className="px-4 py-3 text-ink/70">
                     {recursos.find((r) => r.id === c.recursoId)?.nombre ?? "—"}
                   </td>

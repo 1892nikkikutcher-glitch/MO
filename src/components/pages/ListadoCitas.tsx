@@ -1,5 +1,6 @@
 "use client";
 
+import MarcaPendiente from "@/components/MarcaPendiente";
 import type { CitaAgenda, CitaEstatus, Recurso } from "@/lib/patientData";
 import { formatFechaCita } from "@/lib/patientData";
 
@@ -39,6 +40,7 @@ export default function ListadoCitas({ citas, recursos }: { citas: CitaAgenda[];
             <tr key={cita.id} className="border-b border-edge/5 last:border-0 hover:bg-surface">
               <td className="px-6 py-4 whitespace-nowrap text-ink/80">
                 {formatFechaCita(cita.fecha)} · {cita.horaInicio}
+                <MarcaPendiente tipo="cita" id={cita.id} className="ml-2" />
               </td>
               <td className="px-6 py-4 text-ink/80">{cita.tratamientos.join(", ") || "—"}</td>
               <td className="px-6 py-4">

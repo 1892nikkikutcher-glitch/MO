@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import MarcaPendiente from "@/components/MarcaPendiente";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   describirBloque,
@@ -633,6 +634,7 @@ export default function AgendaCitaDialog({
           <div>
             <h2 className="text-lg font-semibold text-ink">
               {isEditing ? "Editar Cita" : "Nueva Cita"}
+              {isEditing && <MarcaPendiente tipo="cita" id={initial.id ?? ""} className="ml-2 align-middle" />}
             </h2>
             <p className="text-xs text-ink/40">
               Folio: {initial.folio ?? folioRef}

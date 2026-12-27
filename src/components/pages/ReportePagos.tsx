@@ -1,5 +1,6 @@
 "use client";
 
+import MarcaPendiente from "@/components/MarcaPendiente";
 import { useEffect, useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
 import { etiquetaFormaPago } from "@/lib/formaPagoRecompensas";
@@ -223,7 +224,10 @@ export default function ReportePagos() {
               <tbody>
                 {realizadosDelPeriodo.map((r) => (
                   <tr key={r.id} className="border-b border-edge/5 last:border-0 align-top">
-                    <td className="px-6 py-3 whitespace-nowrap text-ink/60">{r.pago.fecha}</td>
+                    <td className="px-6 py-3 whitespace-nowrap text-ink/60">
+                      {r.pago.fecha}
+                      <MarcaPendiente tipo="pago" id={r.pago.id} className="mt-1 !block w-fit" />
+                    </td>
                     <td className="px-6 py-3 font-medium text-ink/80">{r.patientName}</td>
                     <td className="px-6 py-3 text-ink/60">
                       {r.pago.lineas.length > 0 ? r.pago.lineas.map((l) => l.label).join(", ") : "—"}

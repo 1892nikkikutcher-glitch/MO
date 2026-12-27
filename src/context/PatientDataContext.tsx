@@ -1,5 +1,6 @@
 "use client";
 
+import { anotarPendientesDeEnvio, idsSinConfirmar } from "@/lib/pendientesDeEnvio";
 import {
   createContext,
   useContext,
@@ -316,7 +317,17 @@ function useFirestoreList<T extends { id: string }>(
       return () => desuscribir.forEach((u) => u());
     }
     seeded.current = false;
-    const unsub = onSnapshot(collection(db, path), (snap) => {
+    // Citas y pagos llevan marca de «Pendiente de enviar»: para saber cuándo quitarla hay que escuchar también los
+    // cambios que solo son de confirmación del servidor.
+    const tipoMarcado = name === "citas" ? "cita" : name === "pagosRealizados" ? "pago" : null;
+    let primera = true;
+    const unsub = onSnapshot(collection(db, path), { includeMetadataChanges: tipoMarcado !== null }, (snap) => {
+      if (tipoMarcado) {
+        anotarPendientesDeEnvio(tipoMarcado, path, idsSinConfirmar(snap.docs));
+        // Una foto de pura confirmación no cambia datos: no se vuelve a pintar ni a disparar nada de lo que depende.
+        if (!primera && snap.docChanges().length === 0) return;
+        primera = false;
+      }
       if (snap.empty && seed && seed.length > 0 && !seeded.current) {
         seeded.current = true;
         seed.forEach((item) => {
@@ -1884,7 +1895,11 @@ export function PatientDataProvider({
     const pagosKey = `pagos:${patientId}`;
     if (!subs.current[pagosKey]) {
       const path = `${rutaDatosClinica(clinicUid)}/pacientes/${patientId}/pagos`;
-      subs.current[pagosKey] = onSnapshot(collection(db, path), (snap) => {
+      let primera = true;
+      subs.current[pagosKey] = onSnapshot(collection(db, path), { includeMetadataChanges: true }, (snap) => {
+        anotarPendientesDeEnvio("pago", path, idsSinConfirmar(snap.docs));
+        if (!primera && snap.docChanges().length === 0) return;
+        primera = false;
         const next = snap.docs.map((d) => ({ ...(d.data() as Pago), id: d.id }));
         setPagosPorPacienteState((prev) => ({ ...prev, [patientId]: next }));
       });

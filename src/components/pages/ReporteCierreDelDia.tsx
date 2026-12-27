@@ -1,5 +1,6 @@
 "use client";
 
+import MarcaPendiente from "@/components/MarcaPendiente";
 import { useMemo, useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
 import { direccionConTelefono } from "@/lib/telefonoConsultorio";
@@ -174,6 +175,7 @@ export default function ReporteCierreDelDia() {
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="font-medium text-ink">{c.paciente}</span>
+                          <MarcaPendiente tipo="cita" id={c.id} className="ml-2" />
                           {c.motivo && <span className="text-ink/50"> · {c.motivo}</span>}
                           <span className="text-ink/40"> · {c.duracionMin} min</span>
                           {c.telefono ? <span className="text-ink/40"> · {c.telefono}</span> : <span className="text-warning"> · sin teléfono</span>}

@@ -1,5 +1,6 @@
 "use client";
 
+import MarcaPendiente from "@/components/MarcaPendiente";
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { describirHorarioPreferente, proximasPropuestasDeCita, type HorarioPreferente } from "@/lib/horarioPreferente";
 import EstrellasPaciente from "@/components/EstrellasPaciente";
@@ -1295,6 +1296,7 @@ function ExpedienteSidePanel({
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-medium text-ink">
                     {formatFechaCita(cita.fecha)} · {cita.horaInicio}
+                    <MarcaPendiente tipo="cita" id={cita.id} className="ml-2" />
                   </span>
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${estadoColorResumen[cita.estatus]}`}

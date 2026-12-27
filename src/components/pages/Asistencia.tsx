@@ -1,5 +1,6 @@
 "use client";
 
+import MarcaPendiente from "@/components/MarcaPendiente";
 import { useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
 import {
@@ -312,7 +313,10 @@ function TabPacientes() {
                 <div key={c.id} className="grid grid-cols-[80px_1fr_140px_auto] items-center gap-3 px-4 py-3">
                   <span className="text-sm text-ink/70">{c.horaInicio}</span>
                   <div>
-                    <p className="text-sm font-medium text-ink">{c.paciente}</p>
+                    <p className="text-sm font-medium text-ink">
+                      {c.paciente}
+                      <MarcaPendiente tipo="cita" id={c.id} className="ml-2" />
+                    </p>
                     {c.tratamientos.length > 0 && (
                       <p className="text-xs text-ink/40">{c.tratamientos.join(", ")}</p>
                     )}

@@ -1,5 +1,6 @@
 "use client";
 
+import MarcaPendiente from "@/components/MarcaPendiente";
 import { Fragment, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { detectarCobrosDuplicados, horaDeCreacionDePago } from "@/lib/cobrosDuplicados";
 import {
@@ -1834,7 +1835,10 @@ export default function Pagos({
                 return (
                 <Fragment key={pago.id}>
                 <tr className="border-b border-edge/5 last:border-0">
-                  <td className="px-6 py-3 whitespace-nowrap text-ink/70">{pago.fecha}</td>
+                  <td className="px-6 py-3 whitespace-nowrap text-ink/70">
+                    {pago.fecha}
+                    <MarcaPendiente tipo="pago" id={pago.id} className="mt-1 !block w-fit" />
+                  </td>
                   <td className="px-6 py-3 text-ink/70">
                     {pago.lineas.length > 0 ? pago.lineas.map((l) => l.label).join(", ") : "—"}
                   </td>
