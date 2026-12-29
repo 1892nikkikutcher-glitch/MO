@@ -43,6 +43,7 @@ import {
 import { formatCurrency } from "@/lib/patientData";
 import { manejarCambioNombre } from "@/lib/textoNombre";
 import ConfirmarEliminar from "@/components/ConfirmarEliminar";
+import MarcaPendiente from "@/components/MarcaPendiente";
 
 const inputClass =
   "w-full rounded-lg border border-edge/10 bg-field px-3 py-2 text-sm text-ink outline-none focus:border-accent/60";
@@ -763,6 +764,7 @@ export default function Facturacion() {
                           <span className="min-w-0 flex-1 truncate">
                             {p.registro.pago.lineas.map((l) => l.label).filter(Boolean).join(", ") || p.registro.pago.formaPago}
                           </span>
+                          <MarcaPendiente tipo="pago" id={p.registro.id} />
                           <span className="shrink-0 text-ink/40">{p.registro.pago.formaPago}</span>
                           <span className="w-24 shrink-0 text-right font-semibold tabular-nums text-ink">{formatCurrency(p.registro.pago.total)}</span>
                         </label>

@@ -1,6 +1,6 @@
 "use client";
 
-import MarcaPendiente from "@/components/MarcaPendiente";
+import MarcaPendiente, { MarcaPendienteGrupo } from "@/components/MarcaPendiente";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePatientData } from "@/context/PatientDataContext";
 import {
@@ -889,7 +889,8 @@ export default function Agenda() {
                           ))}
                         </div>
                         <p className="text-[11px] font-semibold text-ink">
-                          {citasDelDia.length} {citasDelDia.length === 1 ? "cita" : "citas"}
+                          {citasDelDia.length} {citasDelDia.length === 1 ? "cita" : "citas"}{" "}
+                          <MarcaPendienteGrupo tipo="cita" ids={citasDelDia.map((c) => c.id)} />
                         </p>
                         <p className="text-[10px] text-ink/40">{horasDelDia.toFixed(1)} h</p>
                       </div>

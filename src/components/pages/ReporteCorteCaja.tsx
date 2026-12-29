@@ -7,6 +7,7 @@ import { formatCurrency } from "@/lib/patientData";
 import { sumarDias } from "@/lib/evaluacionSemanal";
 import { generarCorteCajaPdf } from "@/lib/generarCorteCajaPdf";
 import { descargarBlob } from "@/lib/pdfDocumento";
+import { AvisoCobrosSinEnviar } from "@/components/MarcaPendiente";
 
 const inputClass =
   "w-full rounded-lg border border-edge/10 bg-field px-3 py-2 text-sm text-ink outline-none focus:border-accent/60";
@@ -17,7 +18,7 @@ function hoyIso(): string {
 }
 
 export default function ReporteCorteCaja() {
-  const { finanzas, recursos, clinicInfo, perfilDoctor } = usePatientData();
+  const { finanzas, pagosRealizados, recursos, clinicInfo, perfilDoctor } = usePatientData();
   const [generandoPdf, setGenerandoPdf] = useState(false);
   const [errorPdf, setErrorPdf] = useState("");
   const [fecha, setFecha] = useState(hoyIso());
@@ -133,6 +134,8 @@ export default function ReporteCorteCaja() {
               <div className="mt-1 text-xs uppercase tracking-wide text-ink/40">Ingreso neto</div>
             </div>
           </div>
+
+          <AvisoCobrosSinEnviar pagos={pagosRealizados} fecha={fecha} />
 
           {metodosDevolucion.length > 0 && (
             <div className="mt-4 space-y-2">

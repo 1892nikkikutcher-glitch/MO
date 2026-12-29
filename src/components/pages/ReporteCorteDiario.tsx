@@ -7,6 +7,7 @@ import { formatCurrency } from "@/lib/patientData";
 import { sumarDias } from "@/lib/evaluacionSemanal";
 import { generarCorteCajaPdf } from "@/lib/generarCorteCajaPdf";
 import { descargarBlob } from "@/lib/pdfDocumento";
+import { AvisoCobrosSinEnviar } from "@/components/MarcaPendiente";
 
 function hoyIso(): string {
   const hoy = new Date();
@@ -20,7 +21,7 @@ function fechaLarga(iso: string): string {
 }
 
 export default function ReporteCorteDiario() {
-  const { finanzas, clinicInfo, perfilDoctor } = usePatientData();
+  const { finanzas, pagosRealizados, clinicInfo, perfilDoctor } = usePatientData();
   const [generandoPdf, setGenerandoPdf] = useState(false);
   const [errorPdf, setErrorPdf] = useState("");
   const hoy = hoyIso();
@@ -124,6 +125,8 @@ export default function ReporteCorteDiario() {
             <div className="mt-1 text-[11px] uppercase tracking-wide text-ink/40">Ingreso neto</div>
           </div>
         </div>
+
+        <AvisoCobrosSinEnviar pagos={pagosRealizados} fecha={iso} />
 
         {metodosDevolucion.length > 0 && (
           <div className="mt-4 space-y-2">
