@@ -1,5 +1,6 @@
 "use client";
 
+import { apagarAvisos } from "@/lib/avisosCliente";
 import { useEffect, useState, FormEvent } from "react";
 import Link from "next/link";
 import {
@@ -229,6 +230,8 @@ export default function Home() {
       tareasSinEnviar: pendientes.tareasSinEnviar,
       clavesDeAlmacenamiento: clavesActualesDeAlmacenamiento(),
     });
+    // Quien cierra sesión deja de recibir alertas en este celular. Con mala señal no se espera más de 3 s.
+    await Promise.race([apagarAvisos().catch(() => undefined), new Promise((listo) => setTimeout(listo, 3000))]);
     setEmail("");
     setPassword("");
     switchView("login");

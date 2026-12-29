@@ -13,6 +13,7 @@ import {
 import { sedesInicial, type Sede, type SedesConfig } from "@/lib/sedesBloques";
 import { balanceInicial, type BalanceConsultorio } from "@/lib/balanceConsultorio";
 import { toISODate } from "@/lib/agendaHelpers";
+import { avisarCambiosDeCitas } from "@/lib/avisosCliente";
 import { generarIdClinica, rutaDatosClinica, usaIdClinicaIndependiente } from "@/lib/clinicaId";
 import { marcarCitaAtendidaPorActividad } from "@/lib/citaAtendidaPorActividad";
 import { detectarDispositivo, dispositivosConfigInicial, type DispositivosConfig, type NombresDeDispositivos } from "@/lib/dispositivo";
@@ -240,35 +241,38 @@ function resolveUpdater<T>(updater: Updater<T>, prev: T): T {
  * campos que este dispositivo cambió. Antes se reescribía el registro entero: si otro dispositivo cambiaba otro campo
  * del mismo registro mientras tanto (la recepción confirma una cita, el consultorio edita su nota), el segundo en guardar
  * regresaba el campo del primero a como lo tenía en memoria. Ver `escrituraPorDiferencias.ts`. */
-function guardarRegistroDeLista<T extends { id: string }>(path: string, before: T | undefined, item: T) {
+/** Devuelve si el servidor lo confirmó (sin conexión, la respuesta llega al reconectar). */
+function guardarRegistroDeLista<T extends { id: string }>(path: string, before: T | undefined, item: T): Promise<boolean> {
   const ref = doc(db, path, item.id);
   const rutaCompleta = `${path}/${item.id}`;
-  const completo = () => setDoc(ref, item).catch((err) => avisarFalloGuardado(rutaCompleta, err));
-  if (!before) {
-    completo();
-    return;
-  }
+  const fallo = (err: unknown) => {
+    avisarFalloGuardado(rutaCompleta, err);
+    return false;
+  };
+  const completo = () => setDoc(ref, item).then(() => true, fallo);
+  if (!before) return completo();
   const pares = paresDeActualizacion(before as unknown as Record<string, unknown>, item as unknown as Record<string, unknown>, deleteField);
-  if (pares.length === 0) return;
+  if (pares.length === 0) return Promise.resolve(false);
   const [[primerCampo, primerValor], ...resto] = pares;
   try {
-    updateDoc(ref, new FieldPath(primerCampo), primerValor, ...resto.flatMap(([k, v]) => [new FieldPath(k), v])).catch((err) => {
+    return updateDoc(ref, new FieldPath(primerCampo), primerValor, ...resto.flatMap(([k, v]) => [new FieldPath(k), v])).then(() => true, (err) => {
       // Otro dispositivo borró el registro mientras este lo editaba: se conserva la edición completa (lo borrado queda en
       // la Papelera), igual que antes de escribir por campos.
-      if ((err as { code?: string } | null)?.code === "not-found") completo();
-      else avisarFalloGuardado(rutaCompleta, err);
+      if ((err as { code?: string } | null)?.code === "not-found") return completo();
+      return fallo(err);
     });
   } catch (err) {
-    avisarFalloGuardado(rutaCompleta, err);
+    return Promise.resolve(fallo(err));
   }
 }
 
 function syncFirestoreList<T extends { id: string }>(path: string, prev: T[], next: T[]) {
+  const cambios: { antes?: T; despues: T; guardado: Promise<boolean> }[] = [];
   const nextIds = new Set(next.map((n) => n.id));
 
   next.forEach((item) => {
     const before = prev.find((p) => p.id === item.id);
-    if (!before || JSON.stringify(before) !== JSON.stringify(item)) guardarRegistroDeLista(path, before, item);
+    if (!before || JSON.stringify(before) !== JSON.stringify(item)) cambios.push({ antes: before, despues: item, guardado: guardarRegistroDeLista(path, before, item) });
   });
 
   // Lo que ya no está en `next` se elimina de Firestore — pero NUNCA a secas:
@@ -279,6 +283,7 @@ function syncFirestoreList<T extends { id: string }>(path: string, prev: T[], ne
   // aquí cubre todo; ver src/lib/papelera.ts.
   const eliminados = [...new Map(prev.filter((p) => !nextIds.has(p.id)).map((p) => [p.id, p])).values()];
   archivarYEliminar(path, eliminados as unknown as ({ id: string } & Record<string, unknown>)[]);
+  return cambios;
 }
 
 /** Colección de nivel superior sincronizada en tiempo real con `users/{clinicUid}/<name>`. */
@@ -350,7 +355,8 @@ function useFirestoreList<T extends { id: string }>(
     if (soloIds) return; // el especialista no escribe la lista de pacientes: solo sus notas, que van por otra ruta
     setItemsState((prev) => {
       const next = resolveUpdater(updater, prev);
-      syncFirestoreList(path, prev, next);
+      const cambios = syncFirestoreList(path, prev, next);
+      if (name === "citas") avisarCambiosDeCitas(clinicUid, cambios as unknown as Parameters<typeof avisarCambiosDeCitas>[1]);
       return next;
     });
   };

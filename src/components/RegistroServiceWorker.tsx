@@ -37,7 +37,8 @@ function guardarLocal(clave: string, valor: string) {
 async function desregistrarTodo() {
   try {
     const registros = await navigator.serviceWorker.getRegistrations();
-    await Promise.all(registros.map((r) => r.unregister()));
+    // El de las alertas (sw-avisos.js) no es parte del modo sin conexión: se queda.
+    await Promise.all(registros.filter((r) => !r.active?.scriptURL.endsWith("/sw-avisos.js")).map((r) => r.unregister()));
     const nombres = await caches.keys();
     await Promise.all(nombres.filter((n) => n.startsWith("mo-")).map((n) => caches.delete(n)));
   } catch {
