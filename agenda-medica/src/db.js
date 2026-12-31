@@ -4,7 +4,9 @@ const { DatabaseSync } = require('node:sqlite');
 const path = require('path');
 const fs = require('fs');
 
-const dbFile = process.env.DB_FILE || path.join(__dirname, '..', 'data', 'agenda.db');
+// En Railway se usa el volumen montado (RAILWAY_VOLUME_MOUNT_PATH) para que los datos no se pierdan al redesplegar
+const dataDir = process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(__dirname, '..', 'data');
+const dbFile = process.env.DB_FILE || path.join(dataDir, 'agenda.db');
 fs.mkdirSync(path.dirname(dbFile), { recursive: true });
 const db = new DatabaseSync(dbFile);
 
@@ -131,4 +133,4 @@ function tx(fn) {
   }
 }
 
-module.exports = { db, tx };
+module.exports = { db, tx, dataDir: path.dirname(dbFile) };
